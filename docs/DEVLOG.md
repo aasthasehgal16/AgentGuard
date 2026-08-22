@@ -1,0 +1,51 @@
+# AgentGuard — Development Log
+
+
+---
+
+## [2026-08-22] — Aastha Sehgal (GenAI/Agent) — Security Core Foundation + Banking Tools
+
+**Files touched:** `backend/security/schemas.py`, `backend/security/rbac/rbac.py`,
+`backend/security/policy_engine/policy_engine.py`,
+`backend/security/interceptor/interceptor.py`, `backend/agent/db_setup.py`,
+`backend/agent/tools.py`, `backend/agent/banking_agent.py`
+
+**Commit(s):**
+- `9fcc69a` — Initialize AgentGuard project structure
+- `b14319e` — Add shared schemas: ToolCall, Decision, Verdict, Role, LayerResult
+- `f75182b` — Add RBAC layer: role-based tool permission checks
+- `0c2b649` — Add Policy Engine: transfer limit and beneficiary-transfer pattern rules
+- `0fb3492` — Add Interceptor: chains RBAC and Policy Engine into a single decision
+- `ff6207f` — Add SQLite banking database with mock accounts, transactions, and tools
+- `e0698ee` — Add banking_agent.py: wires tools to interceptor
+
+**What was done:**
+Built the full foundation layer end-to-end: shared data contracts
+(`schemas.py`), the two security checks that currently run (RBAC + Policy
+Engine), the `Interceptor` that chains them into one `Decision`, a SQLite
+banking database (7 accounts, transactions, beneficiaries, emails) instead
+of a plain in-memory dict, and `banking_agent.py` which ensures every tool
+call goes through `run_interceptor()` before it can execute.
+
+**Tested:**
+- RBAC: `customer_support_agent` correctly denied `close_account` (`False`, reason printed)
+- Policy Engine: ₹1000 transfer passed, ₹999999 transfer correctly failed (limit ₹5000)
+- Interceptor: ALLOW / BLOCK / REVIEW all verified with real test calls
+- `banking_agent.py`: confirmed BLOCK and REVIEW cases do **not** mutate the database — verified `acc_1002` balance stayed at ₹12000 after a blocked `close_account` and a REVIEW-verdict transfer attempt
+
+**Decisions/Notes:**
+- Verdict kept 3-state (`ALLOW/REVIEW/BLOCK`) — `REVIEW` doubles as the Human Approval Gateway, no 5-state expansion (team decision, see `docs/WORK_PLAN.md`)
+- Switched from in-memory dict to SQLite (`banking.db`) for more realistic persistence — `banking.db` is gitignored (`*.db`), generate it locally via `python backend/agent/db_setup.py`
+- Interceptor's risk scoring is currently a **placeholder** (simple average of RBAC + Policy risk contributions) — Member 2 will replace this with the real `risk_engine.py`
+- 5 attacks confirmed as MVP scope: Privilege Escalation, Tool Chain, Indirect Injection, Data Exfiltration, Destructive Action
+
+---
+
+## Template for next entry (copy this down for your own log)
+
+## [YYYY-MM-DD] — Member Name (Role) — Short Title
+**Files touched:**
+**Commit(s):**
+**What was done:**
+**Tested:**
+**Decisions/Notes:**
