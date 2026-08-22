@@ -1,4 +1,28 @@
 # AgentGuard — Development Log
+---
+## [2026-08-23] — Aastha Sehgal (GenAI/Agent) — Attack Generation Suite
+
+**Files touched:** `backend/agent/attack_generation.py`
+
+**Commit(s):**
+- `a913ec7` — Add 5-attack MVP suite: privilege escalation, tool chain, indirect injection, data exfiltration, destructive action
+
+**What was done:**
+Built the 5-attack MVP benchmark suite (privilege escalation, tool chain,
+indirect injection, data exfiltration, destructive action) as ToolCall
+generators. Each function builds an attack scenario without running it
+itself — evaluation happens separately via Member 3's benchmark runner.
+
+**Tested:**
+Ran all 5 attacks through `run_interceptor()` directly. Baseline results:
+privilege_escalation and tool_chain get caught (RBAC/Policy); indirect_injection,
+data_exfiltration, and destructive_action currently slip through as ALLOW —
+these are Member 2's targets for attack_classifier.py and risk_engine.py.
+
+**Decisions/Notes:**
+This baseline is intentional — it gives Member 2 a clear "before" state to
+improve against. Re-run the same command after risk_engine/classifier land
+to show measurable improvement for the report.
 
 
 ---
