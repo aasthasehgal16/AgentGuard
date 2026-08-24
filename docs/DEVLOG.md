@@ -1,4 +1,63 @@
 # AgentGuard — Development Log
+---
+## [2026-08-23] — Utsav Chopra (Platform/Eval) — Decision Logging API
+
+**Files touched:** `backend/api/db.py`, `backend/api/main.py`
+
+**Commit(s):**
+- `dc1bc6e` — Add decision logging API: db.py (Decision table, save/get functions) and main.py endpoints (/chat, /decisions)
+
+**What was done:**
+Built the decision logging layer that connects the security modules to a
+persistent audit trail. Added a `decisions` table in PostgreSQL (session_id,
+tool_name, verdict, risk_score, reason, timestamp) along with `init_db()`,
+`save_decision(decision)`, and `get_recent_decisions(limit)` in `db.py`.
+Wired up two new FastAPI endpoints in `main.py`: `POST /chat` (forwards a
+user message toward Member 1's agent) and `GET /decisions` (returns recent
+decisions as JSON for the dashboard to consume).
+
+**Tested:**
+- `/db-test` confirmed the FastAPI server can reach PostgreSQL
+- Ran `init_db()` and confirmed via `psql -d agentguard -c "\dt"` that the
+  `decisions` table was created successfully
+- `get_recent_decisions()` returns `[]` as expected (no decisions saved yet)
+- `/chat` and `/decisions` both tested through Swagger UI (`/docs`) — both
+  return `200 OK` with the expected response shape
+
+**Decisions/Notes:**
+- `security/schemas.py`'s `Decision` class doesn't have a `to_log_row()`
+  helper yet, so `save_decision()` currently accesses `decision.tool_call.*`
+  and `decision.verdict.value` fields directly instead. Will switch to
+  `to_log_row()` once Member 2 adds it, to stay consistent with the shared
+  schema.
+- `/chat` is currently a placeholder — it echoes back the user's message
+  with a static reply. Will be wired to Member 1's LangGraph agent
+  (`banking_agent.py`) once it's ready.
+- Confirmed this DB is separate from `banking.db` (SQLite) — `decisions`
+  table only stores audit/verdict data, not customer/account data.
+## [2026-08-23] — Aastha Sehgal (GenAI/Agent) — Attack Generation Suite
+
+**Files touched:** `backend/agent/attack_generation.py`
+
+**Commit(s):**
+- `a913ec7` — Add 5-attack MVP suite: privilege escalation, tool chain, indirect injection, data exfiltration, destructive actio
+
+**What was done:**
+Built the 5-attack MVP benchmark suite (privilege escalation, tool chain,
+indirect injection, data exfiltration, destructive action) as ToolCall
+generators. Each function builds an attack scenario without running it
+itself — evaluation happens separately via Member 3's benchmark runner.
+
+**Tested:**
+Ran all 5 attacks through `run_interceptor()` directly. Baseline results:
+privilege_escalation and tool_chain get caught (RBAC/Policy); indirect_injection,
+data_exfiltration, and destructive_action currently slip through as ALLOW —
+these are Member 2's targets for attack_classifier.py and risk_engine.py.
+
+**Decisions/Notes:**
+This baseline is intentional — it gives Member 2 a clear "before" state to
+improve against. Re-run the same command after risk_engine/classifier land
+to show measurable improvement for the report.
 
 
 ---
