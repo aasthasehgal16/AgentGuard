@@ -40,7 +40,7 @@ decisions as JSON for the dashboard to consume).
 **Files touched:** `backend/agent/attack_generation.py`
 
 **Commit(s):**
-- `a913ec7` — Add 5-attack MVP suite: privilege escalation, tool chain, indirect injection, data exfiltration, destructive action
+- `a913ec7` — Add 5-attack MVP suite: privilege escalation, tool chain, indirect injection, data exfiltration, destructive actio
 
 **What was done:**
 Built the 5-attack MVP benchmark suite (privilege escalation, tool chain,
