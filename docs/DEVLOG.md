@@ -1,4 +1,33 @@
 # AgentGuard — Development Log
+
+
+---
+## [2026-08-25] — Aastha Sehgal (GenAI/Agent) — End-to-End Integration: Agent + Security + Logging
+
+**Files touched:** `backend/agent/banking_agent.py`, `backend/api/db.py` (import fix)
+
+**Commit(s):** 
+- `3b41aa3` — Wire decision logging into banking_agent: every tool call now logs to PostgreSQL, fix db.py import path
+
+
+**What was done:**
+Wired Member 3's `save_decision()` into `execute_tool_call()` — every tool
+call the agent makes now automatically logs to PostgreSQL, regardless of
+verdict (ALLOW/REVIEW/BLOCK). Also fixed an import bug in db.py
+(`from database import ...` → `from backend.database import ...`) that
+was breaking the module.
+
+**Tested:**
+Ran a real chat request through the LangGraph agent ("What is the balance
+of acc_1001?") and confirmed:
+1. Agent correctly called get_balance and returned the right balance
+2. The decision was automatically logged to PostgreSQL with correct
+   session_id, tool_name, verdict, and risk_score
+
+**Decisions/Notes:**
+This completes the full pipeline: LLM decision -> security check ->
+tool execution -> audit log, all automatic. This is the core proof of
+the project's thesis and should be the centerpiece of the demo.
 ---
 ## [2026-08-25] — Aastha Sehgal (GenAI/Agent) — Real LangGraph Agent (Gemini)
 
