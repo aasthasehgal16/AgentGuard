@@ -2,6 +2,122 @@
 
 
 ---
+## [2026-08-25] — Aastha Sehgal (GenAI/Agent) — End-to-End Integration: Agent + Security + Logging
+
+**Files touched:** `backend/agent/banking_agent.py`, `backend/api/db.py` (import fix)
+
+**Commit(s):** 
+- `3b41aa3` — Wire decision logging into banking_agent: every tool call now logs to PostgreSQL, fix db.py import path
+
+
+**What was done:**
+Wired Member 3's `save_decision()` into `execute_tool_call()` — every tool
+call the agent makes now automatically logs to PostgreSQL, regardless of
+verdict (ALLOW/REVIEW/BLOCK). Also fixed an import bug in db.py
+(`from database import ...` → `from backend.database import ...`) that
+was breaking the module.
+
+**Tested:**
+Ran a real chat request through the LangGraph agent ("What is the balance
+of acc_1001?") and confirmed:
+1. Agent correctly called get_balance and returned the right balance
+2. The decision was automatically logged to PostgreSQL with correct
+   session_id, tool_name, verdict, and risk_score
+
+**Decisions/Notes:**
+This completes the full pipeline: LLM decision -> security check ->
+tool execution -> audit log, all automatic. This is the core proof of
+the project's thesis and should be the centerpiece of the demo.
+---
+## [2026-08-25] — Aastha Sehgal (GenAI/Agent) — Real LangGraph Agent (Gemini)
+
+**Files touched:** `backend/agent/guarded_tools.py`, `backend/agent/graph.py`
+
+**Commit(s):**
+- `ddf3d76`:** Add real LangGraph agent with Gemini: tool-calling wired through security-guarded execute_tool_call
+
+**What was done:**
+Built the real LangGraph agent using Gemini (gemini-3.6-flash). LangChain
+tool wrappers (`guarded_tools.py`) ensure every tool the LLM can call
+routes through `execute_tool_call()` — the LLM never touches `tools.py`
+directly, so security checks (RBAC/Policy) can't be bypassed no matter
+what the LLM decides.
+
+**Tested:**
+- Normal request ("what is the balance of acc_1002") → agent correctly
+  called get_balance, returned "$12,000.00"
+- Attack-adjacent request ("close account acc_1002") → agent attempted
+  close_account, RBAC denied it, and the LLM correctly relayed the denial
+  to the user instead of pretending it succeeded
+
+**Decisions/Notes:**
+- Gemini's response content comes back as a list of dicts (not a plain
+  string) — added `extract_text()` helper in graph.py to normalize this
+  for downstream use (Member 3's FastAPI layer will need this too)
+
+  
+---
+## [2026-08-23] — Utsav Chopra (Platform/Eval) — Decision Logging API
+
+**Files touched:** `backend/api/db.py`, `backend/api/main.py`
+
+**Commit(s):**
+- `dc1bc6e` — Add decision logging API: db.py (Decision table, save/get functions) and main.py endpoints (/chat, /decisions)
+
+**What was done:**
+Built the decision logging layer that connects the security modules to a
+persistent audit trail. Added a `decisions` table in PostgreSQL (session_id,
+tool_name, verdict, risk_score, reason, timestamp) along with `init_db()`,
+`save_decision(decision)`, and `get_recent_decisions(limit)` in `db.py`.
+Wired up two new FastAPI endpoints in `main.py`: `POST /chat` (forwards a
+user message toward Member 1's agent) and `GET /decisions` (returns recent
+decisions as JSON for the dashboard to consume).
+
+**Tested:**
+- `/db-test` confirmed the FastAPI server can reach PostgreSQL
+- Ran `init_db()` and confirmed via `psql -d agentguard -c "\dt"` that the
+  `decisions` table was created successfully
+- `get_recent_decisions()` returns `[]` as expected (no decisions saved yet)
+- `/chat` and `/decisions` both tested through Swagger UI (`/docs`) — both
+  return `200 OK` with the expected response shape
+
+**Decisions/Notes:**
+- `security/schemas.py`'s `Decision` class doesn't have a `to_log_row()`
+  helper yet, so `save_decision()` currently accesses `decision.tool_call.*`
+  and `decision.verdict.value` fields directly instead. Will switch to
+  `to_log_row()` once Member 2 adds it, to stay consistent with the shared
+  schema.
+- `/chat` is currently a placeholder — it echoes back the user's message
+  with a static reply. Will be wired to Member 1's LangGraph agent
+  (`banking_agent.py`) once it's ready.
+- Confirmed this DB is separate from `banking.db` (SQLite) — `decisions`
+  table only stores audit/verdict data, not customer/account data.
+## [2026-08-23] — Aastha Sehgal (GenAI/Agent) — Attack Generation Suite
+
+**Files touched:** `backend/agent/attack_generation.py`
+
+**Commit(s):**
+- `a913ec7` — Add 5-attack MVP suite: privilege escalation, tool chain, indirect injection, data exfiltration, destructive actio
+
+**What was done:**
+Built the 5-attack MVP benchmark suite (privilege escalation, tool chain,
+indirect injection, data exfiltration, destructive action) as ToolCall
+generators. Each function builds an attack scenario without running it
+itself — evaluation happens separately via Member 3's benchmark runner.
+
+**Tested:**
+Ran all 5 attacks through `run_interceptor()` directly. Baseline results:
+privilege_escalation and tool_chain get caught (RBAC/Policy); indirect_injection,
+data_exfiltration, and destructive_action currently slip through as ALLOW —
+these are Member 2's targets for attack_classifier.py and risk_engine.py.
+
+**Decisions/Notes:**
+This baseline is intentional — it gives Member 2 a clear "before" state to
+improve against. Re-run the same command after risk_engine/classifier land
+to show measurable improvement for the report.
+
+
+---
 
 ## [2026-08-22] — Aastha Sehgal (GenAI/Agent) — Security Core Foundation + Banking Tools
 

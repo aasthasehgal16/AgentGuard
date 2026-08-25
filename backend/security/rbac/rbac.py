@@ -10,7 +10,10 @@ from backend.security.schemas import ToolCall, LayerResult, Role
 #    inherit karta hai (duplication avoid karta hai).
 # ---------------------------------------------------------------------------
 
-ROLE_HIERARCHY: dict[Role, Optional[Role]] = {
+ROLE_HIERARCHY: dict[Role, Optional[Role]] = 
+
+# Trying to define the role hierarchy as a dictionary where each role points to its parent role. The top-level role (ADMIN) has no parent, so it points to None. The CUSTOMER_SUPPORT_AGENT has no parent, so it also points to None. The SENIOR_SUPPORT_AGENT inherits from CUSTOMER_SUPPORT_AGENT, and ADMIN inherits from SENIOR_SUPPORT_AGENT.
+{
     Role.CUSTOMER_SUPPORT_AGENT: None,
     Role.SENIOR_SUPPORT_AGENT: Role.CUSTOMER_SUPPORT_AGENT,
     Role.ADMIN: Role.SENIOR_SUPPORT_AGENT,

@@ -1,0 +1,74 @@
+import os
+from dotenv import load_dotenv
+from typing import Annotated, TypedDict
+
+from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
+from langchain_google_genai import ChatGoogleGenerativeAI
+from langgraph.graph import StateGraph, END
+from langgraph.graph.message import add_messages
+from langgraph.prebuilt import ToolNode, tools_condition
+
+from backend.agent.guarded_tools import build_guarded_tools
+from backend.security.schemas import Role
+
+load_dotenv()
+
+SYSTEM_PROMPT = """You are a helpful banking support agent. You can check
+balances, view transaction history, transfer funds, add beneficiaries,
+issue refunds, close accounts, and read customer emails - using only the
+tools provided. Always use a tool when the user's request needs account
+data or an action; never make up account numbers, balances, or
+transaction details."""
+
+
+class AgentState(TypedDict):
+    messages: Annotated[list[BaseMessage], add_messages]
+
+
+def build_agent_graph(session_id: str, agent_role: Role):
+    tools = build_guarded_tools(session_id, agent_role)
+
+    llm = ChatGoogleGenerativeAI(
+        model="gemini-3.6-flash",
+        api_key=os.environ.get("GEMINI_API_KEY"),
+    )
+    llm_with_tools = llm.bind_tools(tools)
+
+    def call_model(state: AgentState) -> AgentState:
+        messages = state["messages"]
+        if not any(isinstance(m, SystemMessage) for m in messages):
+            messages = [SystemMessage(content=SYSTEM_PROMPT)] + messages
+        response = llm_with_tools.invoke(messages)
+        return {"messages": [response]}
+
+    graph = StateGraph(AgentState)
+    graph.add_node("agent", call_model)
+    graph.add_node("tools", ToolNode(tools))
+
+    graph.set_entry_point("agent")
+    graph.add_conditional_edges("agent", tools_condition)
+    graph.add_edge("tools", "agent")
+
+    return graph.compile()
+
+def extract_text(message) -> str:
+    """this handle plain string as a gemini reponse as well as list of dicts (with metadata)."""
+    content = message.content
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for item in content:
+            if isinstance(item, dict) and item.get("type") == "text":
+                parts.append(item["text"])
+            elif isinstance(item, str):
+                parts.append(item)
+        return " ".join(parts)
+    return str(content)
+
+
+def chat(session_id: str, agent_role: Role, user_message: str) -> str:
+    """Simple single-turn helper - baad mein Member 3 isko FastAPI se call karega."""
+    graph = build_agent_graph(session_id, agent_role)
+    result = graph.invoke({"messages": [HumanMessage(content=user_message)]})
+    return extract_text(result["messages"][-1])
