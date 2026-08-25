@@ -39,7 +39,7 @@ call goes through `run_interceptor()` before it can execute.
 - Interceptor's risk scoring is currently a **placeholder** (simple average of RBAC + Policy risk contributions) — Member 2 will replace this with the real `risk_engine.py`
 - 5 attacks confirmed as MVP scope: Privilege Escalation, Tool Chain, Indirect Injection, Data Exfiltration, Destructive Action
 
----
+
 
 ## Template for next entry (copy this down for your own log)
 

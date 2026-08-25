@@ -21,7 +21,6 @@ class ToolCall:
     prior_calls: list["ToolCall"] = field(default_factory=list)
     timestamp: datetime = field(default_factory=datetime.utcnow)
 
-
 class Verdict(str, Enum):
     ALLOW = "ALLOW"
     REVIEW = "REVIEW"
