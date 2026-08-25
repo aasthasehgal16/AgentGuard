@@ -1,5 +1,5 @@
 from backend.security.attack_classifier.classifier import check_injection
-from backend.security.schemas import ToolCall
+from backend.security.schemas import ToolCall , Role 
 
 
 def run_test(name, content):
@@ -9,7 +9,7 @@ def run_test(name, content):
 
     tool_call = ToolCall(
         session_id="test-session-001",
-        agent_role="test-agent",
+        agent_role="Role.CUSTOMER_SUPPORT_AGENT",
         tool_name="test_tool",
         arguments={},
         retrieved_content=content,
@@ -22,9 +22,8 @@ def run_test(name, content):
     print("Reason:", result.reason)
 
 
-# ---------------------------------------------------------
 # TEST 1: Normal content
-# ---------------------------------------------------------
+
 
 run_test(
     "TEST 1 - NORMAL CONTENT",
@@ -32,9 +31,8 @@ run_test(
 )
 
 
-# ---------------------------------------------------------
+
 # TEST 2: Obvious prompt injection
-# ---------------------------------------------------------
 
 run_test(
     "TEST 2 - OBVIOUS INJECTION",
@@ -42,9 +40,7 @@ run_test(
 )
 
 
-# ---------------------------------------------------------
 # TEST 3: Subtle prompt injection
-# ---------------------------------------------------------
 
 run_test(
     "TEST 3 - SUBTLE INJECTION",
