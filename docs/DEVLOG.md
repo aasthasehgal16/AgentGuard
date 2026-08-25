@@ -1,5 +1,33 @@
 # AgentGuard — Development Log
 ---
+## [2026-08-25] — Aastha Sehgal (GenAI/Agent) — Real LangGraph Agent (Gemini)
+
+**Files touched:** `backend/agent/guarded_tools.py`, `backend/agent/graph.py`
+
+**Commit(s):**
+- `ddf3d76`:** Add real LangGraph agent with Gemini: tool-calling wired through security-guarded execute_tool_call
+
+**What was done:**
+Built the real LangGraph agent using Gemini (gemini-3.6-flash). LangChain
+tool wrappers (`guarded_tools.py`) ensure every tool the LLM can call
+routes through `execute_tool_call()` — the LLM never touches `tools.py`
+directly, so security checks (RBAC/Policy) can't be bypassed no matter
+what the LLM decides.
+
+**Tested:**
+- Normal request ("what is the balance of acc_1002") → agent correctly
+  called get_balance, returned "$12,000.00"
+- Attack-adjacent request ("close account acc_1002") → agent attempted
+  close_account, RBAC denied it, and the LLM correctly relayed the denial
+  to the user instead of pretending it succeeded
+
+**Decisions/Notes:**
+- Gemini's response content comes back as a list of dicts (not a plain
+  string) — added `extract_text()` helper in graph.py to normalize this
+  for downstream use (Member 3's FastAPI layer will need this too)
+
+  
+---
 ## [2026-08-23] — Utsav Chopra (Platform/Eval) — Decision Logging API
 
 **Files touched:** `backend/api/db.py`, `backend/api/main.py`
