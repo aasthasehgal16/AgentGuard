@@ -1,6 +1,7 @@
 from backend.security.schemas import ToolCall, Role, Verdict
 from backend.security.interceptor.interceptor import run_interceptor
 from backend.agent import tools as banking_tools
+from backend.api.db import save_decision
 
 TOOL_REGISTRY = {
     "get_balance": banking_tools.get_balance,
@@ -31,6 +32,7 @@ def execute_tool_call(
     )
 
     decision = run_interceptor(tool_call)
+    save_decision(decision)
 
     if decision.verdict == Verdict.BLOCK:
         return {"status": "blocked", "reason": decision.reason}
