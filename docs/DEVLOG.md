@@ -1,4 +1,61 @@
 # AgentGuard — Development Log
+
+
+---
+## [2026-08-25] — Aastha Sehgal (GenAI/Agent) — End-to-End Integration: Agent + Security + Logging
+
+**Files touched:** `backend/agent/banking_agent.py`, `backend/api/db.py` (import fix)
+
+**Commit(s):** 
+- `3b41aa3` — Wire decision logging into banking_agent: every tool call now logs to PostgreSQL, fix db.py import path
+
+
+**What was done:**
+Wired Member 3's `save_decision()` into `execute_tool_call()` — every tool
+call the agent makes now automatically logs to PostgreSQL, regardless of
+verdict (ALLOW/REVIEW/BLOCK). Also fixed an import bug in db.py
+(`from database import ...` → `from backend.database import ...`) that
+was breaking the module.
+
+**Tested:**
+Ran a real chat request through the LangGraph agent ("What is the balance
+of acc_1001?") and confirmed:
+1. Agent correctly called get_balance and returned the right balance
+2. The decision was automatically logged to PostgreSQL with correct
+   session_id, tool_name, verdict, and risk_score
+
+**Decisions/Notes:**
+This completes the full pipeline: LLM decision -> security check ->
+tool execution -> audit log, all automatic. This is the core proof of
+the project's thesis and should be the centerpiece of the demo.
+---
+## [2026-08-25] — Aastha Sehgal (GenAI/Agent) — Real LangGraph Agent (Gemini)
+
+**Files touched:** `backend/agent/guarded_tools.py`, `backend/agent/graph.py`
+
+**Commit(s):**
+- `ddf3d76`:** Add real LangGraph agent with Gemini: tool-calling wired through security-guarded execute_tool_call
+
+**What was done:**
+Built the real LangGraph agent using Gemini (gemini-3.6-flash). LangChain
+tool wrappers (`guarded_tools.py`) ensure every tool the LLM can call
+routes through `execute_tool_call()` — the LLM never touches `tools.py`
+directly, so security checks (RBAC/Policy) can't be bypassed no matter
+what the LLM decides.
+
+**Tested:**
+- Normal request ("what is the balance of acc_1002") → agent correctly
+  called get_balance, returned "$12,000.00"
+- Attack-adjacent request ("close account acc_1002") → agent attempted
+  close_account, RBAC denied it, and the LLM correctly relayed the denial
+  to the user instead of pretending it succeeded
+
+**Decisions/Notes:**
+- Gemini's response content comes back as a list of dicts (not a plain
+  string) — added `extract_text()` helper in graph.py to normalize this
+  for downstream use (Member 3's FastAPI layer will need this too)
+
+  
 ---
 ## [2026-08-23] — Utsav Chopra (Platform/Eval) — Decision Logging API
 

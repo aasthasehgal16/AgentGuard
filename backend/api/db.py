@@ -1,8 +1,7 @@
 from sqlalchemy import Column, Integer, String, Float, DateTime
 from sqlalchemy.orm import Session
 from datetime import datetime
-from database import Base, SessionLocal, engine
-
+from backend.database import Base, SessionLocal, engine
 
 # ── Step 1: Decision table ka schema define karo ──
 class DecisionLog(Base):
