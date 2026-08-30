@@ -1,5 +1,27 @@
 # AgentGuard — Development Log
+---
+## [2026-08-26] — Aastha Sehgal (GenAI/Agent) — Connected FastAPI to Real Agent
 
+**Files touched:** `backend/main.py`
+
+**Commit(s):** 
+- `2273a48` — Fix main.py: correct import paths, wire /chat endpoint to real LangGraph agent
+
+**What was done:**
+Fixed two import bugs in main.py (`from database import` -> `from backend.database import`,
+same for api.db) and wired the /chat endpoint to the real LangGraph agent
+(backend.agent.graph.chat) instead of the placeholder response Member 3
+had left as a TODO.
+
+**Tested:**
+Sent a real HTTP POST to /chat asking for acc_1002's balance — got back
+the correct real answer from Gemini via the full pipeline (FastAPI -> agent
+-> security -> tools -> database).
+
+**Decisions/Notes:**
+Agent role is currently hardcoded to CUSTOMER_SUPPORT_AGENT in the /chat
+endpoint - fine for demo, but if we want to test other roles via the API
+later, ChatRequest needs an agent_role field too.
 
 ---
 ## [2026-08-25] — Aastha Sehgal (GenAI/Agent) — End-to-End Integration: Agent + Security + Logging
