@@ -1,8 +1,10 @@
 from fastapi import FastAPI
 from sqlalchemy import text
-from database import engine, Base, SessionLocal
-from api.db import get_recent_decisions
+from backend.database import engine, Base, SessionLocal
+from backend.api.db import get_recent_decisions
 from pydantic import BaseModel
+from backend.agent.graph import chat as agent_chat
+from backend.security.schemas import Role
 
 app = FastAPI()
 
@@ -34,11 +36,8 @@ class ChatRequest(BaseModel):
 # ── /chat endpoint: abhi ke liye placeholder hai ──
 @app.post("/chat")
 def chat(request: ChatRequest):
-    # TODO: Member 1 ka LangGraph agent ready hote hi yahan wire karna hai
-    return {
-        "session_id": request.session_id,
-        "reply": f"[Placeholder] Aapka message mila: '{request.message}'. Agent abhi ready nahi hai."
-    }
+    reply = agent_chat(request.session_id, Role.CUSTOMER_SUPPORT_AGENT, request.message)
+    return {"session_id": request.session_id, "reply": reply}
 
 
 # ── /decisions endpoint: recent decisions dikhata hai ──
