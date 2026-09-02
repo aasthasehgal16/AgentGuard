@@ -24,6 +24,34 @@ endpoint - fine for demo, but if we want to test other roles via the API
 later, ChatRequest needs an agent_role field too.
 
 ---
+## [2026-08-24] — Member 2 (AI Security) — Attack Classifier (Rule + LLM)
+
+**Files touched:** `backend/security/attack_classifier/classifier.py`,
+`test/test_classifier.py`, `test/test_gemini.py`
+
+**Commit(s):**
+- `74589f3` — Wire Interceptor
+- `fa46f09` — updated Policy Engine
+- `ccf0469` — updated the RBAC and schema , and also built the Risk Engine.
+
+**What was done:**
+Built a two-layer indirect prompt injection classifier — a fast rule-based
+keyword check first, falling back to a Gemini-based (gemini-3.6-flash)
+semantic check for subtle/paraphrased attacks that keyword matching misses.
+
+**Tested:**
+All 3 test cases passed: normal content ALLOW, obvious injection caught by
+rules (risk 0.9), subtle injection caught by Gemini reasoning (risk 0.99,
+with a human-readable explanation of why it was flagged).
+
+**Decisions/Notes:**
+- On classifier API errors, defaults to `passed=False` (fail-cautious, not
+  fail-open) — treats an unavailable classifier as a risk signal rather
+  than silently skipping the check.
+- wired into `interceptor.py` — still a standalone module.
+
+---
+
 ## [2026-08-25] — Aastha Sehgal (GenAI/Agent) — End-to-End Integration: Agent + Security + Logging
 
 **Files touched:** `backend/agent/banking_agent.py`, `backend/api/db.py` (import fix)
