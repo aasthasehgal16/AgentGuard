@@ -2,6 +2,7 @@ from backend.security.schemas import ToolCall, Role, Verdict
 from backend.security.interceptor.interceptor import run_interceptor
 from backend.agent import tools as banking_tools
 from backend.api.db import save_decision
+_SESSION_HISTORY: dict[str, list[ToolCall]] = {}
 
 TOOL_REGISTRY = {
     "get_balance": banking_tools.get_balance,
@@ -22,14 +23,21 @@ def execute_tool_call(
     retrieved_content: str | None = None,
     prior_calls: list[ToolCall] | None = None,
 ) -> dict:
+    session_history = _SESSION_HISTORY.get(session_id, [])
+
     tool_call = ToolCall(
         session_id=session_id,
         agent_role=agent_role,
         tool_name=tool_name,
         arguments=arguments,
         retrieved_content=retrieved_content,
-        prior_calls=prior_calls or [],
+        prior_calls=session_history,
     )
+
+    # Security check se PEHLE hi history mein add kar do - taaki agar
+    # LLM ne isi turn mein aur bhi tool calls bheji hain (parallel calls),
+    # unhe ye call turant dikhe, result complete hone ka wait na karna pade.
+    _SESSION_HISTORY.setdefault(session_id, []).append(tool_call)
 
     decision = run_interceptor(tool_call)
     save_decision(decision)
