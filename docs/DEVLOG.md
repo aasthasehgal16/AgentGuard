@@ -1,6 +1,41 @@
 # AgentGuard — Development Log
 
 ---
+## [2026-08-27] — Aastha Sehgal — Critical Fix: Parallel Tool Calls Bypassing Security
+
+**Files touched:** `backend/agent/banking_agent.py`
+
+**Commit(s):**
+- `dfda527` — Fix critical race condition: parallel LLM tool calls were bypassing trajectory-based security checks
+
+
+**What was done:**
+Discovered via natural-language attack testing that the Tool Chain attack
+(add_beneficiary -> transfer_funds) succeeded through the real LangGraph
+agent even though it was correctly caught by manual ToolCall testing.
+Root cause: Gemini called both tools in parallel within a single AI turn,
+so transfer_funds's prior_calls didn't yet include add_beneficiary
+(session history was only updated after each call fully resolved).
+Fixed by moving the session-history update to BEFORE the interceptor
+runs, so simultaneous/parallel tool calls in the same turn see each
+other immediately.
+
+**Tested:**
+- Before fix: "add beneficiary + transfer" via natural language ->
+  both executed successfully, attack bypassed security
+- After fix: same natural-language request -> beneficiary added,
+  transfer correctly flagged "pending review"
+- Re-verified manual ToolCall-based tests (test_interceptor.py,
+  run_benchmark.py) still pass — fix didn't break existing behavior
+
+**Decisions/Notes:**
+This is a strong demo/report point: shows the project doesn't just
+implement security checks but rigorously tests them against real LLM
+behavior, including edge cases like parallel tool-calling that manual
+unit tests alone wouldn't catch.
+
+
+---
 ## [2026-09-04] — Aastha Sehgal — Automated Benchmark: 100% Block Rate, 0% False Positives
 
 **Files touched:** `test/evaluation/run_benchmark.py`, `.gitignore`
