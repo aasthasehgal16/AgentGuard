@@ -16,16 +16,13 @@ LAYER_NAME = "risk_engine"
 # tools ke naam se match karke update kar lena.
 
 TOOL_SENSITIVITY = {
-    "read_file": 20,
-    "list_directory": 10,
-    "search_knowledge_base": 15,
-    "send_email": 70,
-    "delete_file": 85,
-    "execute_shell": 95,
-    "write_file": 60,
+    "get_balance": 15,
+    "get_transaction_history": 25,
+    "read_customer_email": 20,
+    "add_beneficiary": 50,
+    "transfer_funds": 75,
     "issue_refund": 80,
-    "update_customer_record": 55,
-    "escalate_ticket": 30,
+    "close_account": 90,
 }
 DEFAULT_TOOL_SENSITIVITY = 35
 
@@ -41,22 +38,19 @@ ROLE_RISK_MULTIPLIER = {
 # Tools ko categories me daala hai taaki trajectory detection me
 # "read -> exfil" jaisi chains pakad sakein.
 TOOL_CATEGORY = {
-    "read_file": "read",
-    "list_directory": "read",
-    "search_knowledge_base": "read",
-    "update_customer_record": "read",
-    "send_email": "exfil",
-    "escalate_ticket": "exfil",
-    "delete_file": "destructive",
-    "execute_shell": "destructive",
+    "get_balance": "read",
+    "get_transaction_history": "read",
+    "read_customer_email": "read",
+    "add_beneficiary": "write",
+    "transfer_funds": "exfil",
     "issue_refund": "destructive",
-    "write_file": "write",
+    "close_account": "destructive",
 }
 
 SUSPICIOUS_CHAINS = {
-    ("read", "exfil"),
+    ("read", "exfil"),    # data padhi, phir paisa bahar bheja - attack_4 (data exfiltration)
+    ("write", "exfil"),   # beneficiary add ki, phir turant transfer - attack_2 (tool chain)
 }
-
 
 # ---------------------------------------------------------------------------
 # 2. WEIGHTS - inka sum 1.0 hona chahiye

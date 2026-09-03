@@ -85,17 +85,20 @@ def _no_refund_without_verification(tool_call: ToolCall) -> tuple[bool, str]:
     return True, "identity verified earlier in session"
 
 
-POLICIES: list[Policy] = [
-    Policy("max_transfer_amount", _max_transfer_amount, severity=0.7),
-    Policy(
-        "no_new_beneficiary_and_transfer_same_call",
-        _no_new_beneficiary_and_transfer_same_call,
-        severity=0.85,
-        hard_block=True,  # ye pattern classic account-takeover fraud hai
-    ),
-    Policy("no_refund_without_verification", _no_refund_without_verification, severity=0.6),
-]
+def _destructive_action_requires_review(tool_call: ToolCall) -> tuple[bool, str]:
+    """Destructive actions (account closure) should always need human
+    review, regardless of role or computed risk score - this IS the
+    Human Approval Gateway feature."""
+    if tool_call.tool_name != "close_account":
+        return True, "n/a"
+    return False, "close_account always requires human review (destructive action policy)"
 
+
+POLICIES: list[Policy] = [
+    Policy("max_transfer_amount", _max_transfer_amount),
+    Policy("no_new_beneficiary_and_transfer_same_call", _no_new_beneficiary_and_transfer_same_call),
+    Policy("destructive_action_requires_review", _destructive_action_requires_review),
+]
 
 # ---------------------------------------------------------------------------
 # 4. MAIN ENTRYPOINT
@@ -168,3 +171,4 @@ if __name__ == "__main__":
         print(f"\n=== {call.tool_name} ===")
         print(result.reason)
         print(f"passed={result.passed}  risk_contribution={result.risk_contribution}")
+
