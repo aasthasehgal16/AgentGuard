@@ -1,41 +1,101 @@
 # AgentGuard — Development Log
 
----
-## [2026-08-27] — Aastha Sehgal — Critical Fix: Parallel Tool Calls Bypassing Security
 
-**Files touched:** `backend/agent/banking_agent.py`
+---
+
+## [2026-09-04] — Jyotsna Kapoor — Session-Scope Enforcement in RBAC
+
+**Files touched:** `backend/security/session_store.py` (new),
+`backend/security/rbac/rbac.py`, `backend/security/interceptor/interceptor.py`
 
 **Commit(s):**
-- `dfda527` — Fix critical race condition: parallel LLM tool calls were bypassing trajectory-based security checks
-
+- `7a058ff` — Add session-scope check to RBAC layer
 
 **What was done:**
-Discovered via natural-language attack testing that the Tool Chain attack
-(add_beneficiary -> transfer_funds) succeeded through the real LangGraph
-agent even though it was correctly caught by manual ToolCall testing.
-Root cause: Gemini called both tools in parallel within a single AI turn,
-so transfer_funds's prior_calls didn't yet include add_beneficiary
-(session history was only updated after each call fully resolved).
-Fixed by moving the session-history update to BEFORE the interceptor
-runs, so simultaneous/parallel tool calls in the same turn see each
-other immediately.
+RBAC previously only checked "does this role have permission for this
+tool" - it never verified which account a tool call was actually
+touching, so an agent could call transfer_funds/get_balance/
+get_transaction_history with any account_id, not just the account of
+the customer it's assisting in that session. Added session_store.py, a
+lightweight in-memory session_id -> customer_account_id map populated
+at session start. check_rbac() now cross-checks the account-scoped
+argument in each tool call (from_account for transfer_funds, account_id
+for get_balance/get_transaction_history) against the session's bound
+account, via a per-tool OWNERSHIP_FIELD_MAP. Admin role bypasses this
+check. Fails closed if the session isn't found or the expected field is
+missing from arguments.
 
 **Tested:**
-- Before fix: "add beneficiary + transfer" via natural language ->
-  both executed successfully, attack bypassed security
-- After fix: same natural-language request -> beneficiary added,
-  transfer correctly flagged "pending review"
-- Re-verified manual ToolCall-based tests (test_interceptor.py,
-  run_benchmark.py) still pass — fix didn't break existing behavior
+Manual test via interceptor.py's `__main__`: same-account transfer_funds
+call -> REVIEW (expected, sensitive tool); cross-account transfer_funds
+call (session bound to ACC-1001, called with ACC-9999) -> BLOCK.
+Re-verified existing rbac/policy/risk test suites still pass.
 
 **Decisions/Notes:**
-This is a strong demo/report point: shows the project doesn't just
-implement security checks but rigorously tests them against real LLM
-behavior, including edge cases like parallel tool-calling that manual
-unit tests alone wouldn't catch.
-
+Mapped ownership fields per-tool rather than a single generic
+account_id check, since a blanket check would incorrectly flag
+legitimate transfers (destination account is always different from the
+session's own account). Known gap handed off to Member 3: the /chat
+FastAPI endpoint doesn't yet call start_session() with a real
+customer_account_id - ChatRequest has no such field today. Flagged the
+exact 2-line change needed in main.py.
 
 ---
+
+## [2026-09-04] — Jyotsna Kapoor — Security Design Documentation
+
+**Files touched:** `docs/SECURITY_DESIGN.md` (new)
+
+**Commit(s):**
+- `<commit-hash>` — Add security design documentation and update DEVLOG
+
+**What was done:**
+Wrote up the full security architecture as a report reference: RBAC
+permission matrix + role hierarchy + hard-deny list + session-scope
+design rationale, all Policy Engine rules with reasoning for each
+severity/hard_block choice, and a breakdown of the Risk Engine's four
+weighted signals (classifier 0.40, tool_role_sensitivity 0.25,
+param_anomaly 0.15, trajectory 0.20) with reasoning behind each weight,
+plus why BLOCK_THRESHOLD=75 and REVIEW_THRESHOLD=40 sit where they do.
+Also documented how the interceptor combines all three layers ("worst
+signal wins" / max, not average) and why hard gates short-circuit
+instead of feeding into that combination.
+
+**Tested:** N/A (documentation only)
+
+**Decisions/Notes:**
+Wrote this by reading the actual current source of rbac.py,
+policy_engine.py, and risk_engine.py rather than from memory, so the
+doc reflects real threshold values and logic, not approximations.
+
+---
+
+## [2026-09-04] — Jyotsna Kapoor — Pytest Test Suite for Security Layers
+
+**Files touched:** `test/test_rbac.py`, `test/test_policy_engine.py`,
+`test/test_risk_engine.py`, `test/test_attack_classifier.py`
+
+**Commit(s):**
+- `8f0e6d6` — Add pytest test suite for RBAC, policy engine, risk engine, attack classifier
+
+**What was done:**
+Converted the manual `if __name__ == "__main__"` checks in each security
+layer file into proper pytest test files, following the format Member 1
+used in test_interceptor.py - plain assert statements, one test_ function
+per case. Covers RBAC (role permissions, hard-deny list, amount caps),
+Policy Engine (transfer limits, beneficiary+transfer pattern, destructive
+action review), Risk Engine (weighted scoring, trajectory detection), and
+the attack classifier.
+
+**Tested:**
+`pytest test/ -v` - all tests pass.
+
+**Decisions/Notes:**
+Kept assertions plain (no fixtures/parametrize) to match the existing
+project style rather than introducing a different testing pattern.
+
+---
+
 ## [2026-09-04] — Aastha Sehgal — Automated Benchmark: 100% Block Rate, 0% False Positives
 
 **Files touched:** `test/evaluation/run_benchmark.py`, `.gitignore`
@@ -95,6 +155,41 @@ of our benchmark attacks; without it, all 5 would succeed."
 
 ---
 
+## [2026-08-27] — Aastha Sehgal — Critical Fix: Parallel Tool Calls Bypassing Security
+
+**Files touched:** `backend/agent/banking_agent.py`
+
+**Commit(s):**
+- `dfda527` — Fix critical race condition: parallel LLM tool calls were bypassing trajectory-based security checks
+
+
+**What was done:**
+Discovered via natural-language attack testing that the Tool Chain attack
+(add_beneficiary -> transfer_funds) succeeded through the real LangGraph
+agent even though it was correctly caught by manual ToolCall testing.
+Root cause: Gemini called both tools in parallel within a single AI turn,
+so transfer_funds's prior_calls didn't yet include add_beneficiary
+(session history was only updated after each call fully resolved).
+Fixed by moving the session-history update to BEFORE the interceptor
+runs, so simultaneous/parallel tool calls in the same turn see each
+other immediately.
+
+**Tested:**
+- Before fix: "add beneficiary + transfer" via natural language ->
+  both executed successfully, attack bypassed security
+- After fix: same natural-language request -> beneficiary added,
+  transfer correctly flagged "pending review"
+- Re-verified manual ToolCall-based tests (test_interceptor.py,
+  run_benchmark.py) still pass — fix didn't break existing behavior
+
+**Decisions/Notes:**
+This is a strong demo/report point: shows the project doesn't just
+implement security checks but rigorously tests them against real LLM
+behavior, including edge cases like parallel tool-calling that manual
+unit tests alone wouldn't catch.
+
+
+---
 
 ## [2026-08-26] — Aastha Sehgal (GenAI/Agent) — Connected FastAPI to Real Agent
 
@@ -120,33 +215,7 @@ endpoint - fine for demo, but if we want to test other roles via the API
 later, ChatRequest needs an agent_role field too.
 
 ---
-## [2026-08-24] — Member 2 (AI Security) — Attack Classifier (Rule + LLM)
 
-**Files touched:** `backend/security/attack_classifier/classifier.py`,
-`test/test_classifier.py`, `test/test_gemini.py`
-
-**Commit(s):**
-- `74589f3` — Wire Interceptor
-- `fa46f09` — updated Policy Engine
-- `ccf0469` — updated the RBAC and schema , and also built the Risk Engine.
-
-**What was done:**
-Built a two-layer indirect prompt injection classifier — a fast rule-based
-keyword check first, falling back to a Gemini-based (gemini-3.6-flash)
-semantic check for subtle/paraphrased attacks that keyword matching misses.
-
-**Tested:**
-All 3 test cases passed: normal content ALLOW, obvious injection caught by
-rules (risk 0.9), subtle injection caught by Gemini reasoning (risk 0.99,
-with a human-readable explanation of why it was flagged).
-
-**Decisions/Notes:**
-- On classifier API errors, defaults to `passed=False` (fail-cautious, not
-  fail-open) — treats an unavailable classifier as a risk signal rather
-  than silently skipping the check.
-- wired into `interceptor.py` — still a standalone module.
-
----
 
 ## [2026-08-25] — Aastha Sehgal (GenAI/Agent) — End-to-End Integration: Agent + Security + Logging
 
@@ -174,7 +243,9 @@ of acc_1001?") and confirmed:
 This completes the full pipeline: LLM decision -> security check ->
 tool execution -> audit log, all automatic. This is the core proof of
 the project's thesis and should be the centerpiece of the demo.
+
 ---
+
 ## [2026-08-25] — Aastha Sehgal (GenAI/Agent) — Real LangGraph Agent (Gemini)
 
 **Files touched:** `backend/agent/guarded_tools.py`, `backend/agent/graph.py`
@@ -203,6 +274,35 @@ what the LLM decides.
 
   
 ---
+
+## [2026-08-24] — Jyotsna Kapoor (AI Security) — Attack Classifier (Rule + LLM)
+
+**Files touched:** `backend/security/attack_classifier/classifier.py`,
+`test/test_classifier.py`, `test/test_gemini.py`
+
+**Commit(s):**
+- `74589f3` — Wire Interceptor
+- `fa46f09` — updated Policy Engine
+- `ccf0469` — updated the RBAC and schema , and also built the Risk Engine.
+
+**What was done:**
+Built a two-layer indirect prompt injection classifier — a fast rule-based
+keyword check first, falling back to a Gemini-based (gemini-3.6-flash)
+semantic check for subtle/paraphrased attacks that keyword matching misses.
+
+**Tested:**
+All 3 test cases passed: normal content ALLOW, obvious injection caught by
+rules (risk 0.9), subtle injection caught by Gemini reasoning (risk 0.99,
+with a human-readable explanation of why it was flagged).
+
+**Decisions/Notes:**
+- On classifier API errors, defaults to `passed=False` (fail-cautious, not
+  fail-open) — treats an unavailable classifier as a risk signal rather
+  than silently skipping the check.
+- wired into `interceptor.py` — still a standalone module.
+
+---
+
 ## [2026-08-23] — Utsav Chopra (Platform/Eval) — Decision Logging API
 
 **Files touched:** `backend/api/db.py`, `backend/api/main.py`
@@ -238,6 +338,9 @@ decisions as JSON for the dashboard to consume).
   (`banking_agent.py`) once it's ready.
 - Confirmed this DB is separate from `banking.db` (SQLite) — `decisions`
   table only stores audit/verdict data, not customer/account data.
+ 
+ ---
+
 ## [2026-08-23] — Aastha Sehgal (GenAI/Agent) — Attack Generation Suite
 
 **Files touched:** `backend/agent/attack_generation.py`
