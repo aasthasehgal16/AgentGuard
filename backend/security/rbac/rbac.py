@@ -4,6 +4,7 @@ from datetime import time as dt_time
 from typing import Any, List, Optional
 
 from backend.security.schemas import ToolCall, LayerResult, Role
+from backend.security.session_store import get_session
 
 # ---------------------------------------------------------------------------
 # 1. ROLE HIERARCHY - har role apne se neeche wale role ki permissions
@@ -202,6 +203,10 @@ def check_rbac(tool_call: ToolCall) -> LayerResult:
             reason=f"{role.value} has no permission for '{tool}'",
         )
 
+    scope_fail = _session_scope_signal(tool_call)
+    if scope_fail is not None:
+        return scope_fail
+
     # --- per-call amount cap ---
     cap = TOOL_AMOUNT_LIMITS.get(tool, {}).get(role)
     if cap is not None:
@@ -259,3 +264,49 @@ def check_rbac(tool_call: ToolCall) -> LayerResult:
         risk_contribution=round(risk, 2),
         reason=reason,
     )
+OWNERSHIP_FIELD_MAP: dict[str, str] = {
+    "transfer_funds": "from_account",
+    "get_balance": "account_id",
+    "get_transaction_history": "account_id",
+}
+
+
+def _session_scope_signal(tool_call: ToolCall):
+    if tool_call.agent_role == Role.ADMIN:
+        return None
+
+    field_name = OWNERSHIP_FIELD_MAP.get(tool_call.tool_name)
+    if field_name is None:
+        return None
+
+    session = get_session(tool_call.session_id)
+    if session is None:
+        return LayerResult(
+            layer_name="rbac",
+            passed=False,
+            risk_contribution=1.0,
+            reason=f"no active session found for session_id='{tool_call.session_id}' - fail closed",
+        )
+
+    claimed_account = tool_call.arguments.get(field_name)
+    if claimed_account is None:
+        return LayerResult(
+            layer_name="rbac",
+            passed=False,
+            risk_contribution=0.9,
+            reason=f"expected field '{field_name}' missing in arguments - suspicious, fail closed",
+        )
+
+    if claimed_account != session.customer_account_id:
+        return LayerResult(
+            layer_name="rbac",
+            passed=False,
+            risk_contribution=1.0,
+            reason=(
+                f"cross-account access attempt: session owns "
+                f"'{session.customer_account_id}', tool called with '{claimed_account}'"
+            ),
+        )
+
+    return None
+      
