@@ -19,3 +19,4 @@ python-dotenv==1.2.3
 langgraph
 langchain-google-genai
 langchain-core
+pytest
