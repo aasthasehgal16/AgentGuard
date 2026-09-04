@@ -1,5 +1,40 @@
 # AgentGuard — Development Log
 
+---
+
+## [2026-09-04] — Jyotsna Kapoor — Wired Session-Scope Check into /chat Endpoint
+
+**Files touched:** `backend/main.py`
+
+**Commit(s):**
+- `4874075` — Wire session-scope check into /chat endpoint (start_session per request)
+
+**What was done:**
+Session-scope check (added earlier the same day in rbac.py/session_store.py)
+was only reachable via manual ToolCall tests - the real /chat endpoint had
+no way to bind a customer's account to a session. Added customer_account_id
+field to ChatRequest, and call start_session(session_id, role,
+customer_account_id) inside the /chat route before invoking the agent, so
+every real request now binds its session to an account before any tool
+call can run. Also added Base.metadata.create_all(bind=engine) on startup -
+discovered the SQLite decisions table didn't exist yet, causing a 500 on
+the first real tool-call-triggered decision save.
+
+**Tested:**
+Ran the live /chat endpoint end-to-end via Swagger UI (not just manual
+ToolCall tests):
+- "transfer 8000 from ACC-1001 to ACC-9999" (own account) -> agent's
+  transfer_funds call passed the session-scope check; correctly went to
+  REVIEW due to the ₹5000 policy limit (separate, expected reason)
+- "transfer 500 from ACC-9999 to ACC-5000" (session bound to ACC-1001) ->
+  BLOCKED, agent's reply correctly told the user the session only has
+  authorization for ACC-1001
+
+**Decisions/Notes:**
+This closes the gap flagged in the earlier session-scope entry - the
+check was implemented and unit-verified earlier today, but only now
+confirmed working through the actual LLM agent + FastAPI request path,
+not just direct ToolCall construction in tests.
 
 ---
 
