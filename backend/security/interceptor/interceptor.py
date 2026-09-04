@@ -78,15 +78,18 @@ def _short_circuit_block(
 
 if __name__ == "__main__":
     from backend.security.schemas import Role
+    from backend.security.session_store import start_session
 
-    call = ToolCall(
-        session_id="sess-test",
-        agent_role=Role.CUSTOMER_SUPPORT_AGENT,
-        tool_name="transfer_funds",
-        arguments={"amount": 8000},
+    start_session(session_id="sess-test", role=Role.CUSTOMER_SUPPORT_AGENT, customer_account_id="ACC-1001")
+
+    call_own = ToolCall(
+        session_id="sess-test", agent_role=Role.CUSTOMER_SUPPORT_AGENT,
+        tool_name="transfer_funds", arguments={"amount": 8000, "from_account": "ACC-1001"},
     )
-    decision = run_interceptor(call)
-    print(f"verdict={decision.verdict}  risk_score={decision.risk_score}")
-    print(f"reason={decision.reason}")
-    for r in decision.triggered_by:
-        print(f"  [{r.layer_name}] passed={r.passed} risk={r.risk_contribution} - {r.reason}")
+    print("own account:", run_interceptor(call_own).verdict)
+
+    call_cross = ToolCall(
+        session_id="sess-test", agent_role=Role.CUSTOMER_SUPPORT_AGENT,
+        tool_name="transfer_funds", arguments={"amount": 8000, "from_account": "ACC-9999"},
+    )
+    print("cross account:", run_interceptor(call_cross).verdict)

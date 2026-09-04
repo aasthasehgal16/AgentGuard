@@ -5,8 +5,12 @@ from backend.api.db import get_recent_decisions
 from pydantic import BaseModel
 from backend.agent.graph import chat as agent_chat
 from backend.security.schemas import Role
+from backend.security.session_store import start_session
 
 app = FastAPI()
+
+Base.metadata.create_all(bind=engine)
+
 
 @app.get("/")
 def read_root():
@@ -31,11 +35,13 @@ def db_test():
 class ChatRequest(BaseModel):
     session_id: str
     message: str
+    customer_account_id: str  
 
 
 # ── /chat endpoint: abhi ke liye placeholder hai ──
 @app.post("/chat")
 def chat(request: ChatRequest):
+    start_session(request.session_id, Role.CUSTOMER_SUPPORT_AGENT, request.customer_account_id)
     reply = agent_chat(request.session_id, Role.CUSTOMER_SUPPORT_AGENT, request.message)
     return {"session_id": request.session_id, "reply": reply}
 

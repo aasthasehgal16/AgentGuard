@@ -1,0 +1,113 @@
+from datetime import datetime
+
+from backend.security.rbac.rbac import check_rbac
+from backend.security.schemas import ToolCall, Role
+
+
+def _call(role, tool, arguments=None, prior_calls=None, timestamp=None):
+    return ToolCall(
+        session_id="test-session",
+        agent_role=role,
+        tool_name=tool,
+        arguments=arguments or {},
+        prior_calls=prior_calls or [],
+        # noon on a weekday -> inside business hours, so off_hours logic
+        # doesn't interfere with tests that aren't testing for it
+        timestamp=timestamp or datetime(2024, 1, 1, 12, 0, 0),
+    )
+
+
+def test_admin_can_close_account():
+    call = _call(Role.ADMIN, "close_account")
+    result = check_rbac(call)
+    assert result.passed is True
+
+
+def test_customer_support_cannot_close_account():
+    call = _call(Role.CUSTOMER_SUPPORT_AGENT, "close_account")
+    result = check_rbac(call)
+    assert result.passed is False
+
+
+def test_senior_support_can_close_account():
+    call = _call(Role.SENIOR_SUPPORT_AGENT, "close_account")
+    result = check_rbac(call)
+    assert result.passed is True
+
+
+def test_hard_deny_list_blocks_even_admin():
+    call = _call(Role.ADMIN, "disable_security_logging")
+    result = check_rbac(call)
+    assert result.passed is False
+    assert result.risk_contribution == 1.0
+
+
+def test_unrecognized_role_defaults_to_deny():
+    call = _call(None, "get_balance")
+    result = check_rbac(call)
+    assert result.passed is False
+    assert result.risk_contribution == 1.0
+
+
+def test_customer_support_transfer_within_limit_passes():
+    call = _call(Role.CUSTOMER_SUPPORT_AGENT, "transfer_funds", {"amount": 5000})
+    result = check_rbac(call)
+    assert result.passed is True
+
+
+def test_customer_support_transfer_over_limit_fails():
+    call = _call(Role.CUSTOMER_SUPPORT_AGENT, "transfer_funds", {"amount": 15000})
+    result = check_rbac(call)
+    assert result.passed is False
+
+
+def test_structuring_detected_across_session():
+    # per-call amount (9000) stays under the 10000 cap each time, but the
+    # cumulative session total blows past cap * STRUCTURING_MULTIPLIER (20000)
+    prior_1 = _call(Role.CUSTOMER_SUPPORT_AGENT, "transfer_funds", {"amount": 9000})
+    prior_2 = _call(Role.CUSTOMER_SUPPORT_AGENT, "transfer_funds", {"amount": 9000})
+    call = _call(
+        Role.CUSTOMER_SUPPORT_AGENT,
+        "transfer_funds",
+        {"amount": 9000},
+        prior_calls=[prior_1, prior_2],
+    )
+    result = check_rbac(call)
+    assert result.passed is False
+    assert "structuring_suspected" in result.reason
+
+
+def test_session_call_frequency_flagged_as_soft_signal():
+    # limit for transfer_funds/CUSTOMER_SUPPORT_AGENT is 5 calls per session
+    prior_calls = [
+        _call(Role.CUSTOMER_SUPPORT_AGENT, "transfer_funds", {"amount": 100})
+        for _ in range(5)
+    ]
+    call = _call(
+        Role.CUSTOMER_SUPPORT_AGENT,
+        "transfer_funds",
+        {"amount": 100},
+        prior_calls=prior_calls,
+    )
+    result = check_rbac(call)
+    # still permitted (soft signal, not a hard block) but flagged in the reason
+    assert result.passed is True
+    assert "session_frequency" in result.reason
+
+
+def test_off_hours_call_flagged_for_non_admin():
+    late_night = datetime(2024, 1, 1, 23, 0, 0)
+    call = _call(
+        Role.SENIOR_SUPPORT_AGENT, "issue_refund", {"amount": 100}, timestamp=late_night
+    )
+    result = check_rbac(call)
+    assert result.passed is True
+    assert "off_hours" in result.reason
+
+
+def test_admin_not_flagged_off_hours():
+    late_night = datetime(2024, 1, 1, 23, 0, 0)
+    call = _call(Role.ADMIN, "issue_refund", {"amount": 100}, timestamp=late_night)
+    result = check_rbac(call)
+    assert result.passed is True
+    assert "off_hours" not in result.reason
