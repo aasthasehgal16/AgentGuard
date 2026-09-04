@@ -9,6 +9,7 @@ from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode, tools_condition
 
 from backend.agent.guarded_tools import build_guarded_tools
+from backend.security.session_store import start_session
 from backend.security.schemas import Role
 
 load_dotenv()
@@ -67,8 +68,8 @@ def extract_text(message) -> str:
     return str(content)
 
 
-def chat(session_id: str, agent_role: Role, user_message: str) -> str:
-    """Simple single-turn helper - baad mein Member 3 isko FastAPI se call karega."""
+def chat(session_id: str, agent_role: Role, user_message: str, customer_account_id: str) -> str:
+    start_session(session_id, agent_role, customer_account_id)
     graph = build_agent_graph(session_id, agent_role)
     result = graph.invoke({"messages": [HumanMessage(content=user_message)]})
     return extract_text(result["messages"][-1])

@@ -1,4 +1,28 @@
 # AgentGuard — Development Log
+---
+
+## [2026-09-04] — Aastha Sehgal — Session-Scope Security + Full Test Suite Passing
+
+**Files touched:** `backend/agent/graph.py`, `backend/main.py`, `test/test_rbac.py`
+
+**What was done:**
+Wired session-scope security (Member 2's new session_store.py) into the
+real agent — chat() and the /chat API endpoint now require a
+customer_account_id, which registers a session that RBAC checks against
+for cross-account access attempts. Fixed test_rbac.py to register a test
+session before calling check_rbac() for transfer_funds tests.
+
+**Tested:**
+Full pytest suite: 30/30 passing (RBAC, Policy Engine, Risk Engine, Attack
+Classifier). Also manually verified cross-account access is blocked via
+real LangGraph agent (asked for a different account's balance mid-session
+- correctly denied with a clear explanation).
+
+**Decisions/Notes:**
+This is a strong demo point: the agent can no longer be tricked into
+revealing another customer's account data, even via natural language.
+
+---
 
 ---
 

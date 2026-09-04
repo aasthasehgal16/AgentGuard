@@ -35,16 +35,14 @@ def db_test():
 class ChatRequest(BaseModel):
     session_id: str
     message: str
-    customer_account_id: str  
+    customer_account_id: str
 
 
 # ── /chat endpoint: abhi ke liye placeholder hai ──
 @app.post("/chat")
 def chat(request: ChatRequest):
-    start_session(request.session_id, Role.CUSTOMER_SUPPORT_AGENT, request.customer_account_id)
-    reply = agent_chat(request.session_id, Role.CUSTOMER_SUPPORT_AGENT, request.message)
+    reply = agent_chat(request.session_id, Role.CUSTOMER_SUPPORT_AGENT, request.message, request.customer_account_id)
     return {"session_id": request.session_id, "reply": reply}
-
 
 # ── /decisions endpoint: recent decisions dikhata hai ──
 @app.get("/decisions")

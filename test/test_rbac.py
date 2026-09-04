@@ -2,20 +2,26 @@ from datetime import datetime
 
 from backend.security.rbac.rbac import check_rbac
 from backend.security.schemas import ToolCall, Role
+from backend.security.session_store import start_session
 
 
-def _call(role, tool, arguments=None, prior_calls=None, timestamp=None):
+def _call(role, tool, arguments=None, prior_calls=None, timestamp=None, session_id="test-session"):
+    arguments = dict(arguments or {})
+    # transfer_funds ke liye from_account chahiye (OWNERSHIP_FIELD_MAP me hai) -
+    # session register karo taaki session-scope check pass ho, asli test
+    # (structuring/frequency/limit) properly chal sake
+    if tool == "transfer_funds" and "from_account" not in arguments:
+        arguments["from_account"] = "acc_test"
+    if role is not None:
+        start_session(session_id, role, "acc_test")
     return ToolCall(
-        session_id="test-session",
+        session_id=session_id,
         agent_role=role,
         tool_name=tool,
-        arguments=arguments or {},
+        arguments=arguments,
         prior_calls=prior_calls or [],
-        # noon on a weekday -> inside business hours, so off_hours logic
-        # doesn't interfere with tests that aren't testing for it
         timestamp=timestamp or datetime(2024, 1, 1, 12, 0, 0),
     )
-
 
 def test_admin_can_close_account():
     call = _call(Role.ADMIN, "close_account")
