@@ -2,6 +2,9 @@ from backend.security.schemas import ToolCall, Role, Verdict
 from backend.security.interceptor.interceptor import run_interceptor
 from backend.agent import tools as banking_tools
 from backend.api.db import save_decision
+import threading
+
+
 _SESSION_HISTORY: dict[str, list[ToolCall]] = {}
 
 TOOL_REGISTRY = {
@@ -40,7 +43,9 @@ def execute_tool_call(
     _SESSION_HISTORY.setdefault(session_id, []).append(tool_call)
 
     decision = run_interceptor(tool_call)
-    save_decision(decision)
+    # Database write ko background thread mein bhejo - user ko response
+    # milne mein Postgres write ka wait nahi karna padega
+    threading.Thread(target=save_decision, args=(decision,), daemon=True).start()
 
     if decision.verdict == Verdict.BLOCK:
         return {"status": "blocked", "reason": decision.reason}

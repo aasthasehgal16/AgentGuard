@@ -20,3 +20,6 @@ langgraph
 langchain-google-genai
 langchain-core
 pytest
+streamlit
+requests
+plotly
