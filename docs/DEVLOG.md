@@ -1,6 +1,37 @@
 # AgentGuard — Development Log
 ---
+## [2026-09-04] — Aastha Sehgal — Speed Optimization + Streamlit Dashboard
 
+**Files touched:** `backend/agent/graph.py`, `backend/main.py`,
+`backend/agent/banking_agent.py`, `frontend/app.py`, `.streamlit/config.toml`
+
+**What was done:**
+1. Built full Streamlit dashboard (dark theme, gradient hero, metric cards,
+   donut chart, live decision log with color-coded verdicts) since Member 3
+   hadn't started frontend work yet.
+2. Fixed agent not knowing the customer's account - system prompt is now
+   built dynamically per-session including customer_account_id.
+3. Diagnosed slow responses (10-20s): isolated that the security pipeline
+   (RBAC+Policy+RiskEngine) takes 0.00s - all latency is from Gemini API
+   calls. Switched agent's decision-making model from gemini-3.6-flash to
+   gemini-3.1-flash-lite: ~3x faster (20s -> 7.4s) with no loss in
+   tool-calling accuracy (re-verified privilege escalation + tool chain
+   attacks still correctly caught).
+4. Moved save_decision() to a background thread so Postgres writes don't
+   block the user-facing response.
+
+**Tested:**
+Re-ran privilege_escalation and tool_chain attacks through the real agent
+with the lite model - both still correctly blocked/reviewed.
+
+**Decisions/Notes:**
+Free-tier Gemini latency (even after optimization, ~5-8s per request) is
+an honest limitation worth mentioning in the report - not a flaw in
+AgentGuard's own logic (which runs in <1ms), but an external API
+constraint.
+
+
+---
 ## [2026-09-04] — Aastha Sehgal — Session-Scope Security + Full Test Suite Passing
 
 **Files touched:** `backend/agent/graph.py`, `backend/main.py`, `test/test_rbac.py`
