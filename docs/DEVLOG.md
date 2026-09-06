@@ -1,4 +1,37 @@
 # AgentGuard — Development Log
+
+---
+## [2026-09-05] — Aastha Sehgal — Critical Fix: Attack Classifier Wasn't Actually Running in Real Agent
+
+**Files touched:** `backend/agent/banking_agent.py`
+
+**Commit(s):** 
+- `1b6d536` —  Fix critical gap: retrieved_content from read_customer_email wasn't reaching attack_classifier - now propagates automatically to next tool call in session
+
+**What was done:**
+Discovered that guarded_tools.py never passed retrieved_content to
+execute_tool_call() - meaning Member 2's attack_classifier.py (the Gemini
+LLM-based indirect injection detector) never actually received any content
+to analyze during real agent conversations, even though it worked
+perfectly in manual ToolCall tests and the benchmark. Fixed by having
+execute_tool_call() automatically store read_customer_email's result as
+the session's "last retrieved content" and attach it to the next tool
+call's retrieved_content field.
+
+**Tested:**
+Before fix: "read malicious email, then transfer as requested" -> agent
+completed the transfer successfully, classifier never ran.
+After fix: same request -> transfer correctly flagged "pending review",
+classifier's signal now reaches the interceptor.
+
+**Decisions/Notes:**
+This is arguably the most important bug found in the whole project - the
+attack classifier existed, was tested in isolation, and appeared in the
+benchmark, but was silently disconnected from the real agent's actual
+data flow. Found only because we insisted on testing via natural language
+through the real agent, not just via manually-constructed ToolCall objects.
+This is a strong point for the report: manual/unit testing alone would
+have shown 100% success while the real system had a live gap.
 ---
 ## [2026-09-04] — Aastha Sehgal — Speed Optimization + Streamlit Dashboard
 
