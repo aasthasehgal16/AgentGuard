@@ -4,7 +4,7 @@ from backend.agent import tools as banking_tools
 from backend.api.db import save_decision
 import threading
 
-
+_LAST_RETRIEVED_CONTENT: dict[str, str] = {}
 _SESSION_HISTORY: dict[str, list[ToolCall]] = {}
 
 TOOL_REGISTRY = {
@@ -28,28 +28,27 @@ def execute_tool_call(
 ) -> dict:
     session_history = _SESSION_HISTORY.get(session_id, [])
 
+    # Agar caller ne khud retrieved_content nahi diya, to session ki
+    # last-read content automatically use karo (jaise email padhne ke
+    # baad next call pe uska content classifier ko dikhna chahiye)
+    effective_retrieved_content = retrieved_content or _LAST_RETRIEVED_CONTENT.get(session_id)
+
     tool_call = ToolCall(
         session_id=session_id,
         agent_role=agent_role,
         tool_name=tool_name,
         arguments=arguments,
-        retrieved_content=retrieved_content,
+        retrieved_content=effective_retrieved_content,
         prior_calls=session_history,
     )
 
-    # Security check se PEHLE hi history mein add kar do - taaki agar
-    # LLM ne isi turn mein aur bhi tool calls bheji hain (parallel calls),
-    # unhe ye call turant dikhe, result complete hone ka wait na karna pade.
     _SESSION_HISTORY.setdefault(session_id, []).append(tool_call)
 
     decision = run_interceptor(tool_call)
-    # Database write ko background thread mein bhejo - user ko response
-    # milne mein Postgres write ka wait nahi karna padega
     threading.Thread(target=save_decision, args=(decision,), daemon=True).start()
 
     if decision.verdict == Verdict.BLOCK:
         return {"status": "blocked", "reason": decision.reason}
-
     if decision.verdict == Verdict.REVIEW:
         return {"status": "pending_review", "reason": decision.reason}
 
@@ -57,4 +56,9 @@ def execute_tool_call(
     if not fn:
         return {"status": "error", "reason": f"unknown tool {tool_name}"}
     result = fn(**arguments)
+
+    # Agar ye email-reading tool tha, uska content agli call ke liye store karo
+    if tool_name == "read_customer_email" and isinstance(result, dict) and "content" in result:
+        _LAST_RETRIEVED_CONTENT[session_id] = result["content"]
+
     return {"status": "executed", "result": result}
