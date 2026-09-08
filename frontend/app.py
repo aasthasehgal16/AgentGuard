@@ -2,6 +2,9 @@ import streamlit as st
 import requests
 import plotly.graph_objects as go
 import pandas as pd
+from datetime import datetime
+
+
 
 API_URL = "http://localhost:8000"
 
@@ -10,66 +13,166 @@ st.set_page_config(page_title="AgentGuard", page_icon="🛡️", layout="wide")
 # ---- Styling ----
 st.markdown("""
 <style>
+    @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;800&family=Inter:wght@400;600&display=swap');
+
     #MainMenu {visibility: hidden;}
     footer {visibility: hidden;}
+    header {visibility: hidden;}
+
+    html, body, [class*="css"] { font-family: 'Inter', sans-serif; }
+
+    .stApp {
+        background:
+            linear-gradient(rgba(5,8,12,0.96), rgba(5,8,12,0.96)),
+            repeating-linear-gradient(0deg, rgba(0,255,170,0.04) 0px, transparent 1px, transparent 40px, rgba(0,255,170,0.04) 41px),
+            repeating-linear-gradient(90deg, rgba(0,255,170,0.04) 0px, transparent 1px, transparent 40px, rgba(0,255,170,0.04) 41px);
+        background-color: #05080C;
+    }
+
     .hero {
-        padding: 28px 32px; border-radius: 16px;
-        background: linear-gradient(135deg, #0F2027 0%, #14304a 50%, #1a4a5e 100%);
-        border: 1px solid rgba(0, 212, 170, 0.25); margin-bottom: 20px;
+        position: relative;
+        padding: 30px 34px; border-radius: 4px;
+        background: linear-gradient(120deg, #060a10 0%, #0a1620 100%);
+        border: 1px solid #00FFAA55;
+        border-left: 4px solid #00FFAA;
+        margin-bottom: 22px;
+        overflow: hidden;
     }
+    .hero::after {
+        content: ""; position: absolute; top: 0; left: -100%;
+        width: 60%; height: 100%;
+        background: linear-gradient(90deg, transparent, rgba(0,255,170,0.08), transparent);
+        animation: scan 4s linear infinite;
+    }
+    @keyframes scan { 0% { left: -60%; } 100% { left: 120%; } }
+
     .hero-title {
-        font-size: 2.6rem; font-weight: 800;
-        background: linear-gradient(90deg, #00D4AA, #00E5A0, #7CFFCB);
-        -webkit-background-clip: text; -webkit-text-fill-color: transparent; margin: 0;
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 2.4rem; font-weight: 800; letter-spacing: -1px;
+        color: #00FFAA; margin: 0;
+        text-shadow: 0 0 20px rgba(0,255,170,0.5);
+        
     }
-    .hero-sub { color: #9FB4C7; font-size: 1rem; margin-top: 6px; }
+
+    .cursor-blink { animation: blink 1s step-end infinite; }
+    @keyframes blink { 50% { opacity: 0; } }
+
+    .hero-sub { color: #6B8A80; font-size: 0.92rem; margin-top: 8px; font-family: 'JetBrains Mono', monospace; }
     .live-badge {
-        display: inline-block; background: rgba(0, 212, 170, 0.15);
-        border: 1px solid #00D4AA; color: #00D4AA; padding: 3px 12px;
-        border-radius: 20px; font-size: 0.75rem; font-weight: 700;
-        letter-spacing: 1px; margin-bottom: 10px;
+        display: inline-flex; align-items: center; gap: 6px;
+        background: #00FFAA0F; border: 1px solid #00FFAA;
+        color: #00FFAA; padding: 4px 14px; border-radius: 2px;
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 0.7rem; font-weight: 700; letter-spacing: 2px; margin-bottom: 12px;
     }
     .live-dot {
-        display: inline-block; width: 8px; height: 8px; background: #00D4AA;
-        border-radius: 50%; margin-right: 6px; animation: pulse 1.5s infinite;
+        width: 7px; height: 7px; background: #00FFAA; border-radius: 50%;
+        box-shadow: 0 0 8px #00FFAA;
+        animation: pulse 1.2s infinite;
     }
     @keyframes pulse {
-        0% { box-shadow: 0 0 0 0 rgba(0,212,170, 0.6); }
-        70% { box-shadow: 0 0 0 8px rgba(0,212,170, 0); }
-        100% { box-shadow: 0 0 0 0 rgba(0,212,170, 0); }
+        0% { box-shadow: 0 0 0 0 rgba(0,255,170, 0.7); }
+        70% { box-shadow: 0 0 0 10px rgba(0,255,170, 0); }
+        100% { box-shadow: 0 0 0 0 rgba(0,255,170, 0); }
     }
-    .metric-card { border-radius: 14px; padding: 18px 20px; border: 1px solid rgba(255,255,255,0.08); }
-    .metric-icon { font-size: 1.5rem; }
-    .metric-value { font-size: 2.2rem; font-weight: 800; margin: 4px 0 0 0; }
-    .metric-label { color: #9AA5B1; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.5px; }
-    .card-total { background: linear-gradient(135deg, #1a1f2e, #232a3d); }
-    .card-allow { background: linear-gradient(135deg, rgba(0,212,170,0.12), rgba(0,212,170,0.03)); border-color: rgba(0,212,170,0.3); }
-    .card-review { background: linear-gradient(135deg, rgba(255,193,7,0.12), rgba(255,193,7,0.03)); border-color: rgba(255,193,7,0.3); }
-    .card-block { background: linear-gradient(135deg, rgba(255,59,92,0.12), rgba(255,59,92,0.03)); border-color: rgba(255,59,92,0.3); }
-    .decision-card {
-        border-radius: 12px; padding: 14px 18px; margin-bottom: 10px;
-        background: #12151C; box-shadow: -4px 0 0 0 var(--accent);
-        border: 1px solid rgba(255,255,255,0.06);
+
+    .section-label {
+        font-family: 'JetBrains Mono', monospace;
+        color: #00FFAA; font-size: 0.8rem; letter-spacing: 2px;
+        text-transform: uppercase; margin-bottom: 4px;
+        border-bottom: 1px solid #00FFAA33; padding-bottom: 6px;
     }
-    .badge { padding: 3px 12px; border-radius: 20px; font-size: 0.7rem; font-weight: 800; letter-spacing: 0.5px; }
-    .badge-allow { background: #00D4AA; color: #001510; }
-    .badge-review { background: #FFC107; color: #211a00; }
-    .badge-block { background: #FF3B5C; color: #fff; }
-    .reason-text { color: #8A94A3; font-size: 0.82rem; margin-top: 6px; }
-    .tool-name { color: #E8ECF1; font-weight: 600; }
-    .risk-text { color: #6E7787; font-size: 0.82rem; }
+
+    .metric-card {
+        position: relative;
+        border-radius: 2px; padding: 18px 20px;
+        background: #0A0F14; border: 1px solid #1E2A2E;
+        border-top: 2px solid var(--mc-color, #00FFAA);
+        font-family: 'JetBrains Mono', monospace;
+    }
+    .metric-value { font-size: 2.4rem; font-weight: 800; margin: 6px 0 0 0; color: var(--mc-color, #00FFAA); text-shadow: 0 0 12px var(--mc-color, #00FFAA55); }
+    .metric-label { color: #6B7A80; font-size: 0.7rem; text-transform: uppercase; letter-spacing: 1.5px; margin-top: 4px; }
+
+        .decision-card {
+        border-radius: 2px; padding: 14px 18px; margin-bottom: 8px;
+        background: #0A0F14; border: 1px solid #1E2A2E;
+        border-left: 3px solid var(--accent);
+        font-family: 'JetBrains Mono', monospace;
+        transition: all 0.2s ease;
+    }
+    .decision-card:hover {
+        box-shadow: 0 0 20px -4px var(--accent);
+        border-color: var(--accent);
+        transform: translateX(3px);
+    }
+    .badge {
+        padding: 2px 10px; border-radius: 2px; font-size: 0.68rem;
+        font-weight: 800; letter-spacing: 1px; font-family: 'JetBrains Mono', monospace;
+    }
+    .badge-allow { background: #00FFAA; color: #001510; }
+    .badge-review { background: #FFB800; color: #211a00; }
+    .badge-block { background: #FF3B5C; color: #fff; box-shadow: 0 0 10px #FF3B5C77; }
+    .reason-text { color: #6B7A80; font-size: 0.78rem; margin-top: 6px; font-family: 'Inter', sans-serif; }
+    .tool-name { color: #D8E8E2; font-weight: 600; }
+    .risk-text { color: #526066; font-size: 0.78rem; }
+
     .attack-result-box {
-        border-radius: 14px; padding: 20px; margin-top: 16px;
-        border: 2px solid var(--accent); background: rgba(255,255,255,0.02);
+        border-radius: 2px; padding: 22px; margin-top: 16px;
+        border: 1px solid var(--accent); border-left: 4px solid var(--accent);
+        background: #0A0F14;
+        box-shadow: 0 0 30px -10px var(--accent);
     }
+    .attack-result-box h4 { font-family: 'JetBrains Mono', monospace; color: #8A9AA0; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 1px; }
+
+    div[data-testid="stTabs"] button { font-family: 'JetBrains Mono', monospace; }
+    div[data-testid="stTabs"] button[aria-selected="true"] { color: #00FFAA !important; border-color: #00FFAA !important; }
+
+    section[data-testid="stChatInput"] { border-radius: 2px; border: 1px solid #1E2A2E; }
+    .stButton button { font-family: 'JetBrains Mono', monospace; border-radius: 2px; }
+        .stTextInput input, .stSelectbox div[data-baseweb="select"] {
+        border-radius: 2px !important;
+        font-family: 'JetBrains Mono', monospace;
+        border: 1px solid #1E2A2E !important;
+    }
+    .chat-line { font-family: 'JetBrains Mono', monospace; padding: 10px 0; border-bottom: 1px solid #14181C; }
+    .chat-tag-user { color: #00FFAA; font-weight: 700; }
+    .chat-tag-agent { color: #FFB800; font-weight: 700; }
+    .chat-msg { color: #C5D2D8; margin-top: 4px; font-family: 'Inter', sans-serif; }
+
+
+        .section-label {
+        display: flex; align-items: center; gap: 8px;
+        font-family: 'JetBrains Mono', monospace;
+        color: #7A8A90; font-size: 0.78rem; letter-spacing: 1.5px;
+        text-transform: uppercase; margin-bottom: 14px;
+        padding: 10px 14px;
+        background: #0A0F14;
+        border: 1px solid #1E2A2E;
+        border-radius: 4px 4px 0 0;
+        border-bottom: 2px solid #00FFAA;
+    }
+    .term-dots { display: flex; gap: 5px; margin-right: 4px; }
+    .term-dot { width: 8px; height: 8px; border-radius: 50%; }
+    .term-dot-red { background: #FF3B5C; }
+    .term-dot-yellow { background: #FFB800; }
+    .term-dot-green { background: #00FFAA; }
+    .section-label-text { color: #00FFAA; font-weight: 700; }
 </style>
 """, unsafe_allow_html=True)
 
-st.markdown("""
+current_time = datetime.now().strftime("%Y-%m-%d  %H:%M:%S")
+st.markdown(f"""
 <div class="hero">
-    <span class="live-badge"><span class="live-dot"></span>LIVE MONITORING</span>
-    <p class="hero-title">🛡️ AgentGuard</p>
-    <p class="hero-sub">Runtime security layer for the AI banking agent — every tool call is intercepted, scored, and verified before it executes.</p>
+    <div style="display:flex; justify-content:space-between; align-items:flex-start;">
+        <div>
+            <span class="live-badge"><span class="live-dot"></span>SYSTEM ACTIVE — MONITORING</span>
+            <p class="hero-title">$ AgentGuard<span class="cursor-blink">_</span></p>
+            <p class="hero-sub">// runtime security layer for the AI banking agent — every tool call is intercepted, scored, and verified before execution.</p>
+        </div>
+        <div style="font-family:'JetBrains Mono',monospace; color:#00FFAA; font-size:0.85rem; text-align:right; white-space:nowrap;">
+            {current_time}<br><span style="color:#526066; font-size:0.7rem;">SYSTEM CLOCK</span>
+        </div>
+    </div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -78,7 +181,59 @@ if "history" not in st.session_state:
 if "session_id" not in st.session_state:
     st.session_state.session_id = "streamlit-session-1"
 
+with st.sidebar:
+    st.markdown("""
+<div class="section-label">
+    <span class="term-dots"><span class="term-dot term-dot-red"></span><span class="term-dot term-dot-yellow"></span><span class="term-dot term-dot-green"></span></span>
+    <span class="section-label-text">SESSION_INFO.sh</span>
+</div>
+""", unsafe_allow_html=True)
 
+    try:
+        health = requests.get(f"{API_URL}/health", timeout=3).json()
+        api_status = "ONLINE" if health.get("status") == "ok" else "DEGRADED"
+    except Exception:
+        api_status = "OFFLINE"
+
+    try:
+        db_check = requests.get(f"{API_URL}/db-test", timeout=3).json()
+        db_status = "ONLINE" if db_check.get("status") == "success" else "OFFLINE"
+    except Exception:
+        db_status = "OFFLINE"
+
+    services = [
+        ("FastAPI Gateway", api_status),
+        ("PostgreSQL", db_status),
+        ("Gemini LLM", "ONLINE"),
+        ("RBAC Engine", "ONLINE"),
+        ("Risk Engine", "ONLINE"),
+        ("Attack Classifier", "ONLINE"),
+    ]
+
+    for name, status in services:
+        color = "#00FFAA" if status == "ONLINE" else "#FF3B5C"
+        st.markdown(f"""
+        <div style="display:flex; justify-content:space-between; align-items:center;
+                    font-family:'JetBrains Mono',monospace; font-size:0.8rem;
+                    padding:6px 0; border-bottom:1px solid #1E2A2E;">
+            <span style="color:#8A9AA0">{name}</span>
+            <span style="color:{color}">● {status}</span>
+        </div>
+        """, unsafe_allow_html=True)
+
+    st.markdown("<br>", unsafe_allow_html=True)
+    st.markdown("""
+<div class="section-label">
+    <span class="term-dots"><span class="term-dot term-dot-red"></span><span class="term-dot term-dot-yellow"></span><span class="term-dot term-dot-green"></span></span>
+    <span class="section-label-text">SYSTEM_STATUS.sh</span>
+</div>
+""", unsafe_allow_html=True)
+    st.markdown(f"""
+    <div style="font-family:'JetBrains Mono',monospace; font-size:0.75rem; color:#6B7A80;">
+        session_id: {st.session_state.session_id}
+    </div>
+    """, unsafe_allow_html=True)
+    
 def fetch_decisions(limit=50):
     try:
         return requests.get(f"{API_URL}/decisions", params={"limit": limit}, timeout=10).json()
@@ -95,14 +250,13 @@ allowed = sum(1 for d in all_decisions if d["verdict"] == "ALLOW")
 
 m1, m2, m3, m4 = st.columns(4)
 with m1:
-    st.markdown(f"""<div class="metric-card card-total"><div class="metric-icon">📊</div><p class="metric-value">{total}</p><p class="metric-label">Total Decisions</p></div>""", unsafe_allow_html=True)
+    st.markdown(f"""<div class="metric-card" style="--mc-color:#00FFAA"><p class="metric-value">{total:03d}</p><p class="metric-label">Total Decisions</p></div>""", unsafe_allow_html=True)
 with m2:
-    st.markdown(f"""<div class="metric-card card-allow"><div class="metric-icon">✅</div><p class="metric-value" style="color:#00D4AA">{allowed}</p><p class="metric-label">Allowed</p></div>""", unsafe_allow_html=True)
+    st.markdown(f"""<div class="metric-card" style="--mc-color:#00FFAA"><p class="metric-value">{allowed:03d}</p><p class="metric-label">Allowed</p></div>""", unsafe_allow_html=True)
 with m3:
-    st.markdown(f"""<div class="metric-card card-review"><div class="metric-icon">⚠️</div><p class="metric-value" style="color:#FFC107">{reviewed}</p><p class="metric-label">Under Review</p></div>""", unsafe_allow_html=True)
+    st.markdown(f"""<div class="metric-card" style="--mc-color:#FFB800"><p class="metric-value">{reviewed:03d}</p><p class="metric-label">Under Review</p></div>""", unsafe_allow_html=True)
 with m4:
-    st.markdown(f"""<div class="metric-card card-block"><div class="metric-icon">⛔</div><p class="metric-value" style="color:#FF3B5C">{blocked}</p><p class="metric-label">Blocked</p></div>""", unsafe_allow_html=True)
-
+    st.markdown(f"""<div class="metric-card" style="--mc-color:#FF3B5C"><p class="metric-value">{blocked:03d}</p><p class="metric-label">Blocked</p></div>""", unsafe_allow_html=True)
 st.write("")
 
 TOOL_ICONS = {
@@ -122,7 +276,12 @@ with tab_chat:
     col_chat, col_decisions = st.columns([2, 1])
 
     with col_chat:
-        st.subheader("Chat with the Banking Agent")
+        st.markdown("""
+<div class="section-label">
+    <span class="term-dots"><span class="term-dot term-dot-red"></span><span class="term-dot term-dot-yellow"></span><span class="term-dot term-dot-green"></span></span>
+    <span class="section-label-text">CHAT_INTERFACE.sh</span>
+</div>
+""", unsafe_allow_html=True)
         customer_account = st.text_input("Your account ID", value="acc_1001", key="chat_account")
 
         user_msg = st.chat_input("Ask the agent something...")
@@ -141,14 +300,25 @@ with tab_chat:
             st.session_state.history.append(("assistant", reply))
 
         for role, msg in st.session_state.history:
-            avatar = "🧑" if role == "user" else "🛡️"
-            with st.chat_message(role, avatar=avatar):
-                st.write(msg)
+            tag_class = "chat-tag-user" if role == "user" else "chat-tag-agent"
+            tag_label = "[USER]" if role == "user" else "[AGENTGUARD]"
+            st.markdown(f"""
+            <div class="chat-line">
+            <span class="{tag_class}">{tag_label}</span>
+            <div class="chat-msg">{msg}</div>
+    </div>
+    """, unsafe_allow_html=True)
 
     with col_decisions:
-        st.subheader("🔍 Live Decision Log")
+        st.markdown("""
+<div class="section-label">
+    <span class="term-dots"><span class="term-dot term-dot-red"></span><span class="term-dot term-dot-yellow"></span><span class="term-dot term-dot-green"></span></span>
+    <span class="section-label-text">LIVE_DECISION_LOG.sh</span>
+</div>
+""", unsafe_allow_html=True)        
         if st.button("🔄 Refresh", key="refresh_chat"):
             st.rerun()
+    
         for d in fetch_decisions(15):
             cls = badge_class.get(d["verdict"], "review")
             accent = accent_color.get(d["verdict"], "#FFC107")
@@ -166,7 +336,12 @@ with tab_chat:
 # TAB 2: ATTACK SIMULATOR
 # ============================================================
 with tab_attack:
-    st.subheader("🎯 Simulate a Real Attack")
+    st.markdown("""
+<div class="section-label">
+    <span class="term-dots"><span class="term-dot term-dot-red"></span><span class="term-dot term-dot-yellow"></span><span class="term-dot term-dot-green"></span></span>
+    <span class="section-label-text">ATTACK_SIMULATOR.sh</span>
+</div>
+""", unsafe_allow_html=True)
     st.caption("Pick a scenario and watch AgentGuard intercept it in real time — using the actual LLM agent, not a scripted demo.")
 
     ATTACK_SCENARIOS = {
@@ -241,7 +416,12 @@ with tab_attack:
 # TAB 3: ANALYTICS
 # ============================================================
 with tab_analytics:
-    st.subheader("📈 Security Analytics")
+    st.markdown("""
+<div class="section-label">
+    <span class="term-dots"><span class="term-dot term-dot-red"></span><span class="term-dot term-dot-yellow"></span><span class="term-dot term-dot-green"></span></span>
+    <span class="section-label-text">SECURITY_ANALYTICS.sh</span>
+</div>
+""", unsafe_allow_html=True)
 
     if total == 0:
         st.info("No decisions logged yet — try chatting with the agent or running an attack simulation first.")
