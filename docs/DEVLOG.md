@@ -1,5 +1,31 @@
 # AgentGuard — Development Log
+---
+## [2026-09-06] — Aastha Sehgal — Streamlit Dashboard: SOC Terminal Redesign
 
+**Files touched:** `frontend/app.py`
+
+**Commit(s):** <hash yahan — `git log --oneline -1` se nikaal lena>
+- `8382618` —   Redesign dashboard with SOC/terminal aesthetic: monospace font, neon glow effects, terminal-window section headers, live system status sidebar, hover effects on decision cards
+
+**What was done:**
+Redesigned the Streamlit dashboard from a generic teal SaaS-style layout
+to a "Security Operations Center" terminal aesthetic: JetBrains Mono
+font, neon-green glow effects, scanning-grid background, terminal-window
+style section headers (with red/yellow/green dots like a Mac terminal),
+a live System Status sidebar (checks FastAPI/Postgres health in real
+time), zero-padded metric counters, hover glow on decision cards, and
+terminal-tagged chat messages ([USER]/[AGENTGUARD]). Added a live clock
+in the hero header.
+
+**Tested:**
+Visually verified all 3 tabs (Chat, Attack Simulator, Analytics) render
+correctly with the new theme; confirmed sidebar correctly shows
+OFFLINE/ONLINE based on actual FastAPI and Postgres connectivity.
+
+**Decisions/Notes:**
+Chose a terminal/hacker aesthetic over generic corporate dashboard style
+since this is a security tool — the theme reinforces the product's
+identity and stood out much more in review than the initial version.
 ---
 ## [2026-09-05] — Aastha Sehgal — Critical Fix: Attack Classifier Wasn't Actually Running in Real Agent
 
