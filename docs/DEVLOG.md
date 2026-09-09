@@ -23,7 +23,7 @@ Added a core parametrized regression guard (`test_attack_is_never_allowed`)
 covering all 5 attacks generically, plus a suite-completeness check
 (`test_attack_suite_has_all_five_attacks`) to catch someone silently
 removing an attack from the suite. Also added attack-specific tests
-that go beyond "not ALLOW" and assert on *why* each attack should be
+that go beyond "not ALLOW" and assert on WHY each attack should be
 caught:
 1. `test_privilege_escalation_hits_rbac_layer` — confirms the RBAC layer
   itself fails the request (not just risk scoring incidentally
