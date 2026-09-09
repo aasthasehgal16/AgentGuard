@@ -4,7 +4,7 @@
 
 **Files touched:** `frontend/app.py`
 
-**Commit(s):** <hash yahan — `git log --oneline -1` se nikaal lena>
+**Commit(s):** 
 - `8382618` —   Redesign dashboard with SOC/terminal aesthetic: monospace font, neon glow effects, terminal-window section headers, live system status sidebar, hover effects on decision cards
 
 **What was done:**
