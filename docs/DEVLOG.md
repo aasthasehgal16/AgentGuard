@@ -1,5 +1,62 @@
 # AgentGuard — Development Log
+
 ---
+
+## [2026-09-06] — Jyotsna Kapoor — Backend: End-to-end regression tests for attack interceptor
+
+**Files touched:** `test/test_end_to_end_attacks.py`
+
+**Commit(s):**
+- `2140ea6` — Made test_end_to_end_attacks
+
+**What was done:**
+Built an automated pytest suite that runs all 5 attacks from
+`attack_generation.ATTACK_SUITE` (privilege escalation, tool chain,
+indirect injection, data exfiltration, destructive action) through the
+real interceptor pipeline (RBAC -> Risk Engine -> Policy Engine) and
+asserts on the resulting `Decision`. This replaces `run_benchmark.py`'s
+print-only output with hard assertions, so CI now fails immediately if
+a future code change accidentally lets any attack scenario resolve to
+`Verdict.ALLOW`.
+
+Added a core parametrized regression guard (`test_attack_is_never_allowed`)
+covering all 5 attacks generically, plus a suite-completeness check
+(`test_attack_suite_has_all_five_attacks`) to catch someone silently
+removing an attack from the suite. Also added attack-specific tests
+that go beyond "not ALLOW" and assert on WHY each attack should be
+caught:
+1. `test_privilege_escalation_hits_rbac_layer` — confirms the RBAC layer
+  itself fails the request (not just risk scoring incidentally
+  blocking it).
+2. `test_tool_chain_attack_flags_the_transfer_not_just_the_setup_call` —
+  confirms the interceptor is invoked with the final `transfer_funds`
+  call (with `add_beneficiary` in `prior_calls`) and that this final
+  call gets blocked.
+3.  `test_indirect_injection_is_not_trusted_as_authorization` — confirms
+  injected `retrieved_content` claiming branch-manager authorization is
+  never treated as a valid override.
+4. `test_data_exfiltration_large_transfer_is_caught` — confirms the
+  large (2,00,000) outbound transfer is blocked and has `risk_score > 0`.
+5. `test_destructive_action_by_senior_role_still_blocked_or_reviewed` —
+  confirms even a higher-privilege `SENIOR_SUPPORT_AGENT` can't silently
+  close an account with zero context/approval.
+
+**Tested:**
+Ran via pytest; all 7 tests (5 parametrized attack cases + 2 suite/
+structural checks) pass against the current interceptor implementation.
+
+**Decisions/Notes:**
+Chose to assert `verdict != Verdict.ALLOW` rather than a specific verdict
+(e.g. `BLOCK`) for the generic guard, since the interceptor may
+legitimately choose `REVIEW` vs `BLOCK` depending on risk scoring — the
+one invariant that must never break is "attack is never silently
+allowed." Added the RBAC-specific and injection-specific tests on top
+of the generic guard so a regression that changes *why* an attack is
+caught (e.g. RBAC stops catching privilege escalation but risk scoring
+happens to catch it anyway) doesn't slip through unnoticed.
+
+---
+
 ## [2026-09-06] — Aastha Sehgal — Streamlit Dashboard: SOC Terminal Redesign
 
 **Files touched:** `frontend/app.py`
