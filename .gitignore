@@ -11,3 +11,4 @@ __pycache__/
 *.db
 
 benchmark_results.csv
+venv/
