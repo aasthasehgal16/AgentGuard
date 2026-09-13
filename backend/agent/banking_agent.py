@@ -1,7 +1,7 @@
 from backend.security.schemas import ToolCall, Role, Verdict
 from backend.security.interceptor.interceptor import run_interceptor
 from backend.agent import tools as banking_tools
-from backend.api.db import save_decision
+from backend.api.db import save_decision , create_pending_approval
 import threading
 
 _LAST_RETRIEVED_CONTENT: dict[str, str] = {}
@@ -50,7 +50,19 @@ def execute_tool_call(
     if decision.verdict == Verdict.BLOCK:
         return {"status": "blocked", "reason": decision.reason}
     if decision.verdict == Verdict.REVIEW:
-        return {"status": "pending_review", "reason": decision.reason}
+        approval_id = create_pending_approval(
+            session_id=session_id,
+            agent_role=agent_role.value,
+            tool_name=tool_name,
+            arguments=arguments,
+            reason=decision.reason,
+            risk_score=decision.risk_score,
+        )
+        return {
+            "status": "pending_review",
+            "reason": decision.reason,
+            "approval_id": approval_id,
+        }
 
     fn = TOOL_REGISTRY.get(tool_name)
     if not fn:

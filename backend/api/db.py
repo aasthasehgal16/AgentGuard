@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, DateTime
+from sqlalchemy import Column, Integer, String, Float, DateTime , JSON
 from sqlalchemy.orm import Session
 from datetime import datetime
 from backend.database import Base, SessionLocal, engine
@@ -54,3 +54,65 @@ def get_recent_decisions(limit: int = 20):
         return results
     finally:
         db.close()
+
+class PendingApproval(Base):
+    __tablename__ = "pending_approvals"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    session_id = Column(String, index=True)
+    agent_role = Column(String)
+    tool_name = Column(String)
+    arguments = Column(JSON)
+    reason = Column(String)
+    risk_score = Column(Float)
+    status = Column(String, default="pending")  # pending / approved / denied
+    created_at = Column(DateTime, default=datetime.utcnow)
+    resolved_at = Column(DateTime, nullable=True)
+
+
+def create_pending_approval(session_id, agent_role, tool_name, arguments, reason, risk_score):
+    with SessionLocal() as session:
+        approval = PendingApproval(
+            session_id=session_id,
+            agent_role=agent_role,
+            tool_name=tool_name,
+            arguments=arguments,
+            reason=reason,
+            risk_score=risk_score,
+        )
+        session.add(approval)
+        session.commit()
+        session.refresh(approval)
+        return approval.id
+
+
+def get_pending_approvals():
+    with SessionLocal() as session:
+        rows = (
+            session.query(PendingApproval)
+            .filter(PendingApproval.status == "pending")
+            .order_by(PendingApproval.created_at.desc())
+            .all()
+        )
+        return [
+            {
+                "id": r.id, "session_id": r.session_id, "agent_role": r.agent_role,
+                "tool_name": r.tool_name, "arguments": r.arguments, "reason": r.reason,
+                "risk_score": r.risk_score, "created_at": r.created_at.isoformat(),
+            }
+            for r in rows
+        ]
+
+
+def resolve_approval(approval_id, approve: bool):
+    with SessionLocal() as session:
+        approval = session.query(PendingApproval).filter(PendingApproval.id == approval_id).first()
+        if approval is None:
+            return None
+        approval.status = "approved" if approve else "denied"
+        approval.resolved_at = datetime.utcnow()
+        session.commit()
+        return {
+            "id": approval.id, "tool_name": approval.tool_name, "arguments": approval.arguments,
+            "status": approval.status,
+        }
