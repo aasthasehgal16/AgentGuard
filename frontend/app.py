@@ -267,8 +267,7 @@ TOOL_ICONS = {
 badge_class = {"ALLOW": "allow", "REVIEW": "review", "BLOCK": "block"}
 accent_color = {"ALLOW": "#00D4AA", "REVIEW": "#FFC107", "BLOCK": "#FF3B5C"}
 
-tab_chat, tab_attack, tab_analytics = st.tabs(["💬 Chat", "🎯 Attack Simulator", "📈 Analytics"])
-
+tab_chat, tab_attack, tab_approvals, tab_analytics = st.tabs(["💬 Chat", "🎯 Attack Simulator", "✅ Approvals", "📈 Analytics"])
 # ============================================================
 # TAB 1: CHAT
 # ============================================================
@@ -412,8 +411,50 @@ with tab_attack:
         else:
             st.write(agent_reply)
 
+# TAB 2: APPROVALS
+with tab_approvals:
+    st.markdown("""
+<div class="section-label">
+    <span class="term-dots"><span class="term-dot term-dot-red"></span><span class="term-dot term-dot-yellow"></span><span class="term-dot term-dot-green"></span></span>
+    <span class="section-label-text">HUMAN_APPROVAL_GATEWAY.sh</span>
+</div>
+""", unsafe_allow_html=True)
+    st.caption("Actions AgentGuard flagged for REVIEW sit here until a human approves or denies them.")
+
+    try:
+        pending = requests.get(f"{API_URL}/pending-approvals", timeout=10).json()
+    except Exception as e:
+        pending = []
+        st.error(f"Could not fetch pending approvals: {e}")
+
+    if not pending:
+        st.info("No pending approvals right now. Try the Tool Chain or Destructive Action scenario in Attack Simulator to generate one.")
+    else:
+        for item in pending:
+            with st.container(border=True):
+                st.markdown(f"**{item['tool_name']}**  ·  risk: {item['risk_score']}  ·  session: `{item['session_id']}`")
+                st.caption(item['reason'])
+                st.json(item['arguments'])
+
+                col1, col2 = st.columns(2)
+                with col1:
+                    if st.button("✅ Approve", key=f"approve_{item['id']}"):
+                        resp = requests.post(
+                            f"{API_URL}/approvals/{item['id']}/resolve",
+                            json={"approve": True}, timeout=30,
+                        )
+                        st.success(f"Approved and executed: {resp.json()}")
+                        st.rerun()
+                with col2:
+                    if st.button("❌ Deny", key=f"deny_{item['id']}"):
+                        resp = requests.post(
+                            f"{API_URL}/approvals/{item['id']}/resolve",
+                            json={"approve": False}, timeout=30,
+                        )
+                        st.warning(f"Denied: {resp.json()}")
+                        st.rerun()
 # ============================================================
-# TAB 3: ANALYTICS
+# TAB 4: ANALYTICS
 # ============================================================
 with tab_analytics:
     st.markdown("""
