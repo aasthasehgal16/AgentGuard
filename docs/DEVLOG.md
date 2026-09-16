@@ -1,5 +1,25 @@
 # AgentGuard — Development Log
 
+## [2026-09-16] — Aastha Sehgal — Human Approval Gateway Complete
+
+**Files touched:** `backend/api/db.py`, `backend/agent/banking_agent.py`, `backend/main.py`, `frontend/app.py`
+
+**What was done:**
+Completed the previously-missing Human Approval Gateway (Feature #8).
+Added a `pending_approvals` table, wired REVIEW verdicts to create a
+pending record with full tool arguments, added `/pending-approvals` and
+`/approvals/{id}/resolve` FastAPI endpoints, and built a new Approvals
+tab in Streamlit with Approve/Deny buttons.
+
+**Tested:**
+End-to-end verified: transfer flagged REVIEW -> saved as pending ->
+approved via API -> actual transfer executed -> balance correctly
+updated (45000 -> 39000). Denied case also verified — no execution occurs.
+
+**Decisions/Notes:**
+This closes the last major MUST-feature gap before the progress
+presentation. REVIEW without this feature was functionally identical
+to BLOCK — now it's a genuine human-in-the-loop workflow.
 ---
 
 ## [2026-09-06] — Jyotsna Kapoor — Backend: End-to-end regression tests for attack interceptor
