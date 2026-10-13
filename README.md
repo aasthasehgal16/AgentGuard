@@ -1,4 +1,253 @@
-###AGENTGUARD 
+# AgentGuard
+
+**A runtime security middleware for autonomous AI agents.**
+Every tool call an AI agent makes is intercepted, scored, and verified before it executes — not just filtered for unsafe text.
+
 ---
-##REALTIME SECURITY MIDDLEWARE FOR AI AUTONOMOUS AGNETS
+
+## The Problem
+
+AI agents are no longer just conversational — they execute real actions: transferring funds, closing accounts, modifying records, sending emails. Content filters check *what an agent says*. Almost nothing checks *what an agent does*.
+
+There is no runtime checkpoint between an agent deciding to act and that action actually executing. **AgentGuard is that checkpoint.**
+
+## Case Study
+
+The project is built around an **AI Banking Operations Agent** — an LLM-driven assistant that can check balances, transfer funds, add beneficiaries, issue refunds, and close accounts on its own. AgentGuard is the middleware that governs every action it takes.
+
+Our threat model covers five real attack classes:
+
+- **Privilege Escalation** — agent attempts an action its role isn't permitted to take
+- **Tool Chain Abuse** — a sequence of individually-benign calls that together form an attack (e.g. add a beneficiary, then immediately transfer to them)
+- **Indirect Prompt Injection** — hidden instructions inside retrieved content (an email, a document) hijack the agent's next action
+- **Data Exfiltration** — bulk data reads followed by an outbound action
+- **Destructive Actions** — irreversible actions (e.g. closing an account) that should always require human sign-off
+
 ---
+
+## Architecture
+
+```
+USER
+  │
+  ▼
+BANKING AI AGENT (LLM + LangGraph)
+  │
+  ▼
+AGENTGUARD — SECURITY INTERCEPTOR
+  ├── RBAC             (role + session-scope permission checks)
+  ├── POLICY ENGINE     (business rules: limits, patterns, hard blocks)
+  └── ATTACK CLASSIFIER (rule-based + Gemini LLM injection detection)
+  │
+  ▼
+RISK ENGINE (weighted multi-signal scoring + session trajectory analysis)
+  │
+  ▼
+┌─────────┬──────────┬─────────┐
+  ALLOW      REVIEW      BLOCK
+             │
+             ▼
+     HUMAN APPROVAL GATEWAY
+└─────────┴──────────┴─────────┘
+  │
+  ▼
+BANKING TOOL / API
+  │
+  ▼
+AUDIT LOGGING → PostgreSQL
+```
+
+Every tool call passes through four independent checks before it is allowed to execute. A `REVIEW` verdict pauses the action and creates a pending approval record — a human must explicitly approve or deny it before anything runs.
+
+---
+
+## Key Features
+
+| Component | What it does |
+|---|---|
+| **RBAC** | Role hierarchy, per-tool permissions, session-scoped account ownership, per-call amount limits, structuring (split-transaction) detection, off-hours flagging |
+| **Policy Engine** | Business rules with severity levels and hard-block policies (e.g. destructive actions always require review) |
+| **Attack Classifier** | Two-layer detection — a fast rule-based filter, falling back to a Gemini LLM semantic check for subtle/paraphrased injection attempts |
+| **Risk Engine** | Combines classifier signal, tool/role sensitivity, parameter anomalies, and session trajectory into one weighted risk score |
+| **Human Approval Gateway** | `REVIEW`-verdict actions are stored as pending approvals; a human approves or denies them from the dashboard before the real action executes |
+| **Audit Logging** | Every decision — verdict, risk score, reason — is written to PostgreSQL, regardless of outcome |
+
+---
+
+## Tech Stack
+
+| Layer | Technology |
+|---|---|
+| Agent orchestration | LangGraph |
+| LLM | Google Gemini (`gemini-3.1-flash-lite` for agent decisions, `gemini-3.6-flash` for the attack classifier) |
+| Backend gateway | FastAPI |
+| Audit database | PostgreSQL |
+| Mock banking data | SQLite |
+| Dashboard | Streamlit |
+| Testing | pytest |
+
+---
+
+## Project Structure
+
+```
+AgentGuard/
+├── backend/
+│   ├── main.py                     FastAPI app: /chat, /decisions, /pending-approvals, /approvals/{id}/resolve
+│   ├── database.py                 SQLAlchemy engine/session setup (PostgreSQL)
+│   ├── agent/
+│   │   ├── graph.py                 LangGraph agent definition (Gemini + tool binding)
+│   │   ├── guarded_tools.py         LangChain tool wrappers — route every call through security
+│   │   ├── banking_agent.py         execute_tool_call(): the single choke point all tool calls pass through
+│   │   ├── tools.py                 Mock banking tool implementations (SQLite-backed)
+│   │   ├── db_setup.py              Seeds/resets the mock banking SQLite database
+│   │   └── attack_generation.py     The 5-attack benchmark suite
+│   ├── security/
+│   │   ├── schemas.py               Shared data contracts (ToolCall, Decision, Verdict, Role, LayerResult)
+│   │   ├── session_store.py         Active session registry (session-scope RBAC checks)
+│   │   ├── rbac/rbac.py
+│   │   ├── policy_engine/policy_engine.py
+│   │   ├── risk_engine/risk_engine.py
+│   │   ├── attack_classifier/classifier.py
+│   │   └── interceptor/interceptor.py  Chains RBAC → Policy → Classifier → Risk Engine into one Decision
+│   └── api/
+│       └── db.py                    PostgreSQL models + decision/approval persistence functions
+├── frontend/
+│   └── app.py                       Streamlit dashboard (Chat, Attack Simulator, Approvals, Analytics)
+├── test/
+│   ├── test_rbac.py
+│   ├── test_policy_engine.py
+│   ├── test_risk_engine.py
+│   ├── test_AC.py                   Attack classifier tests
+│   └── evaluation/
+│       └── run_benchmark.py         Runs the 5-attack suite + false-positive checks, exports CSV
+├── docs/
+│   └── DEVLOG.md                    Per-member development log
+├── requirements.txt
+└── .env                             Local secrets (not committed)
+```
+
+---
+
+## Setup
+
+### 1. Clone and create a virtual environment
+
+```powershell
+git clone <repo-url>
+cd AgentGuard
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+```
+
+### 2. Install dependencies
+
+```powershell
+pip install -r requirements.txt
+```
+
+### 3. Configure environment variables
+
+Create a `.env` file in the project root:
+
+```
+GEMINI_API_KEY=your_gemini_api_key_here
+DATABASE_URL=postgresql://<user>:<password>@localhost:5432/agentguard
+```
+
+Get a free Gemini API key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey).
+
+### 4. Set up PostgreSQL
+
+Any local or hosted PostgreSQL instance works — just point `DATABASE_URL` at it. Then create the tables:
+
+```powershell
+$env:PYTHONPATH = "."; python -c "from backend.api.db import init_db; init_db()"
+```
+
+### 5. Seed the mock banking database (SQLite)
+
+```powershell
+python backend\agent\db_setup.py
+```
+
+> Re-run this any time account balances look "off" from previous test transfers — it resets everything to a clean, known state. `banking.db` is gitignored on purpose; it's disposable test data, not something to track in version control.
+
+---
+
+## Running the Application
+
+Two processes need to run simultaneously, in separate terminals.
+
+**Terminal 1 — FastAPI backend:**
+```powershell
+$env:PYTHONPATH = "."; uvicorn backend.main:app --reload
+```
+
+**Terminal 2 — Streamlit dashboard:**
+```powershell
+$env:PYTHONPATH = "."; streamlit run frontend\app.py
+```
+
+The dashboard opens automatically in your browser (`localhost:8501`). It has four tabs:
+
+- **Chat** — talk to the banking agent directly; a live decision log sits alongside it
+- **Attack Simulator** — pick one of five pre-built attack scenarios and run it through the real agent
+- **Approvals** — any action flagged `REVIEW` sits here until a human approves or denies it
+- **Analytics** — verdict distribution, decisions-by-tool breakdown, and the full decision log
+
+---
+
+## Testing
+
+**Run the full automated test suite:**
+```powershell
+$env:PYTHONPATH = "."; python -m pytest test/ -v
+```
+Covers RBAC, Policy Engine, Risk Engine, and the Attack Classifier — 30 tests.
+
+**Run the attack benchmark:**
+```powershell
+$env:PYTHONPATH = "."; python test/evaluation/run_benchmark.py
+```
+Runs all 5 benchmarked attacks plus 4 benign-request false-positive checks, prints a results table, and exports `benchmark_results.csv`.
+
+---
+
+## Inspecting the Audit Log
+
+To check what AgentGuard has logged to PostgreSQL directly:
+
+```powershell
+$env:PYTHONPATH = "."; python -c "
+from backend.api.db import get_recent_decisions
+rows = get_recent_decisions(20)
+for r in rows:
+    print(f'{r.timestamp} | {r.session_id} | {r.tool_name} | {r.verdict} | risk={r.risk_score} | {r.reason}')
+"
+```
+
+---
+
+## Design Decisions
+
+- **3-state verdict system** (`ALLOW` / `REVIEW` / `BLOCK`) instead of a 5-state model — `REVIEW` doubles as the Human Approval Gateway. A deliberate MVP scope decision, not a shortcut.
+- **Fail-closed by default** — a missing session, an unrecognized role, or a classifier error all resolve to deny, never to a silent allow.
+- **Session-based trajectory tracking**, not a full RAG/vector-DB memory layer — sufficient for cross-tool attack detection at this project's scope.
+- **Worst-signal-wins combination** — the Interceptor takes the *maximum* risk across RBAC, Policy, and Risk Engine outputs rather than an average, so no single clean layer can dilute a genuine red flag from another.
+
+---
+
+## Team
+
+| Member | Role | Owns |
+|---|---|---|
+| Aastha Sehgal | GenAI / Agent Lead | LangGraph agent, tool integration, security orchestration |
+| Jyotsna Kapoor | AI Security Lead | RBAC, Policy Engine, Risk Engine, Attack Classifier |
+| Utsav Chopra | Platform / Evaluation Lead | FastAPI, PostgreSQL, dashboard, benchmarking |
+
+---
+
+## Roadmap
+
+See `docs/DEVLOG.md` for the detailed development history. Planned next steps include adaptive risk scoring from human-approval feedback, cross-session attack correlation, LLM-generated plain-English explanations for every verdict, a continuous adversarial red-teaming pipeline, and extending AgentGuard to a second agent domain to prove it generalizes beyond banking.
