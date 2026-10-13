@@ -7,7 +7,7 @@ Every tool call an AI agent makes is intercepted, scored, and verified before it
 
 ## The Problem
 
-AI agents are no longer just conversational — they execute real actions: transferring funds, closing accounts, modifying records, sending emails. Content filters check *what an agent says*. Almost nothing checks *what an agent does*.
+AI agents are no longer just conversational - they execute real actions: transferring funds, closing accounts, modifying records, sending emails. Content filters check *what an agent says*. Almost nothing checks *what an agent does*.
 
 There is no runtime checkpoint between an agent deciding to act and that action actually executing. **AgentGuard is that checkpoint.**
 
