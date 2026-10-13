@@ -13,7 +13,7 @@ There is no runtime checkpoint between an agent deciding to act and that action 
 
 ## Case Study
 
-The project is built around an **AI Banking Operations Agent** — an LLM-driven assistant that can check balances, transfer funds, add beneficiaries, issue refunds, and close accounts on its own. AgentGuard is the middleware that governs every action it takes.
+The project is built around an **AI Banking Operations Agent** - an LLM-driven assistant that can check balances, transfer funds, add beneficiaries, issue refunds, and close accounts on its own. AgentGuard is the middleware that governs every action it takes.
 
 Our threat model covers five real attack classes:
 
