@@ -6,12 +6,14 @@ from backend.api.db import (
     approval_count_required,
     get_last_retrieved_content,
     mark_decision_execution,
+    mark_account_verified,
     save_decision,
     set_last_retrieved_content,
 )
 
 
 TOOL_REGISTRY = {
+    "verify_customer_identity": banking_tools.verify_customer_identity,
     "get_balance": banking_tools.get_balance,
     "get_transaction_history": banking_tools.get_transaction_history,
     "transfer_funds": banking_tools.transfer_funds,
@@ -22,10 +24,21 @@ TOOL_REGISTRY = {
 }
 
 
-def execute_approved_tool(tool_name: str, arguments: dict):
+def execute_approved_tool(
+    tool_name: str,
+    arguments: dict,
+    session_id: str | None = None,
+    operation_key: str | None = None,
+):
     fn = TOOL_REGISTRY.get(tool_name)
     if fn is None:
         raise ValueError(f"unknown tool {tool_name}")
+    if tool_name == "issue_refund":
+        from backend.api.db import is_account_verified
+        if not session_id or not is_account_verified(session_id, arguments.get("account_id", "")):
+            raise PermissionError("refund execution requires successful identity verification in this session")
+    if tool_name in {"transfer_funds", "add_beneficiary", "issue_refund", "close_account"}:
+        return fn(**arguments, operation_key=operation_key)
     return fn(**arguments)
 
 
@@ -38,11 +51,14 @@ def execute_tool_call(
     prior_calls: list[ToolCall] | None = None,
 ) -> dict:
     effective_retrieved_content = retrieved_content or get_last_retrieved_content(session_id)
+    audit_arguments = dict(arguments)
+    if tool_name == "verify_customer_identity" and "verification_code" in audit_arguments:
+        audit_arguments["verification_code"] = "[REDACTED]"
     tool_call = ToolCall(
         session_id=session_id,
         agent_role=agent_role,
         tool_name=tool_name,
-        arguments=arguments,
+        arguments=audit_arguments,
         retrieved_content=effective_retrieved_content,
         prior_calls=prior_calls or [],
     )
@@ -51,6 +67,16 @@ def execute_tool_call(
     # restarts and simultaneous worker requests.
     tool_call.prior_calls = append_session_tool_call(tool_call)
     decision = run_interceptor(tool_call)
+    if tool_name == "verify_customer_identity" and decision.verdict == Verdict.REVIEW:
+        decision.verdict = Verdict.BLOCK
+        decision.risk_score = max(decision.risk_score, 0.75)
+        decision.reason = f"{decision.reason}; verification credentials cannot be held for approval"
+        decision.triggered_by.append(LayerResult(
+            layer_name="credential_handling",
+            passed=False,
+            risk_contribution=0.75,
+            reason="verification calls must be allowed or blocked directly; credentials are never stored for later execution",
+        ))
     required_approvals = approval_count_required(tool_name, arguments)
     if required_approvals > 1 and decision.verdict == Verdict.ALLOW:
         decision.verdict = Verdict.REVIEW
@@ -80,13 +106,15 @@ def execute_tool_call(
         }
 
     try:
-        result = execute_approved_tool(tool_name, arguments)
+        mark_decision_execution(audit.id, "EXECUTING", None)
+        result = execute_approved_tool(tool_name, arguments, session_id, str(audit.id))
+        if tool_name == "read_customer_email" and isinstance(result, dict) and "content" in result:
+            set_last_retrieved_content(session_id, result["content"])
+        if tool_name == "verify_customer_identity" and isinstance(result, dict) and result.get("verified"):
+            mark_account_verified(session_id, result["account_id"])
         mark_decision_execution(audit.id, "EXECUTED", result)
     except Exception as exc:
         mark_decision_execution(audit.id, "ERROR", {"error": str(exc)})
         raise
-
-    if tool_name == "read_customer_email" and isinstance(result, dict) and "content" in result:
-        set_last_retrieved_content(session_id, result["content"])
 
     return {"status": "executed", "result": result}

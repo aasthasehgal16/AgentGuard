@@ -1,5 +1,84 @@
 # AgentGuard — Development Log
 
+## [2026-10-14] — Jyotsna Kapoor — Make External-Service Checks Optional in Pytest
+
+**Files touched:** `test/test_db.py`, `test/test_gemini.py`, `docs/DEVLOG.md`
+
+**What was done:**
+Converted the database connectivity script into a pytest integration test using
+the project's SQLAlchemy dependency. It skips when `DATABASE_URL` is absent and
+uses the portable `SELECT 1` probe, so configured SQLite and PostgreSQL URLs
+can both be checked. Converted the Gemini API call into an opt-in smoke test;
+normal test runs no longer make a network request. Set
+`AGENTGUARD_RUN_LIVE_GEMINI_TESTS=1` and `GEMINI_API_KEY` to run it explicitly.
+
+**Tested:**
+The user ran `python -m pytest test/ -v`: **42 passed, 1 skipped** in 21.75s.
+The skipped test is the opt-in live Gemini API check.
+
+---
+
+## [2026-10-14] — Jyotsna Kapoor — Recovery, Credential, and Ledger Follow-up
+
+Made mutating mock banking tools idempotent in SQLite using their durable
+decision IDs. Added authenticated recovery queues and retry actions for both
+approved and allowed decisions left pending by a process interruption. A retry
+returns a committed operation's saved result instead of applying the side
+effect twice. This is recoverable cross-database execution, not a distributed
+atomic commit.
+
+Added expiring user and approver tokens, PostgreSQL-backed throttling for bad
+agent/operator credentials, and configurable customer verification expiry and
+account-wide lockout after repeated failures. Refunds now create ledger entries;
+closing an account clears owned and incoming beneficiary references as well as
+the mock transaction rows. Dashboard and setup docs describe benchmark and
+watchlist results as deterministic/heuristic evidence rather than full-agent
+evaluation or confirmed fraud.
+
+No tests were run for this update.
+---
+
+## [2026-10-14] — Jyotsna Kapoor — Recovery and Verification Hardening
+
+Added SQLite idempotency records for transfer, refund, beneficiary, and
+account-closure side effects. Allowed and approved operations are marked as
+executing before dispatch; protected recovery queues can replay incomplete
+operations using the decision ID without repeating a committed side effect.
+The dashboard now exposes these recovery queues to authenticated approvers.
+
+Customer verification is now session-scoped with a configurable expiry and
+persistent per-account lockout after repeated failed codes. Refunds record a
+credit entry in transaction history, and account closure removes related mock
+transaction and beneficiary rows. The benchmark and watchlist are still demo
+heuristics; neither is presented as full-agent evaluation or confirmed fraud.
+
+No test suite was run for this update.
+---
+
+## [2026-10-14] — Jyotsna Kapoor — Transaction and Identity Safety Fixes
+
+**What changed:**
+Moved chat role selection to configured, token-authenticated agent identities
+with per-identity account allowlists. Protected decision summaries and threat
+alerts with approver authentication. Added per-account demo customer-code
+verification, persisted verified-account state per session, activated the
+refund verification policy, and redact verification codes from audit records.
+Verification attempts that would otherwise require deferred approval are
+blocked so a credential is never saved for later execution.
+
+Transfers and refunds now reject non-positive amounts. Transfers execute as one
+SQLite transaction that validates both accounts, debits the sender, credits
+the recipient, and writes matching transaction history. Failed execution of an
+approved action is reflected as `EXECUTION_FAILED` on its approval record.
+Updated README setup and feature descriptions to match the current app.
+
+**Verification:**
+No tests were run during this change. The project still requires a full test
+run after dependencies and external service configuration are available.
+Customer verification codes and user/approver tokens must be configured out of
+band; this local mock workflow is not a production banking identity service.
+---
+
 ## [2026-09-16] — Aastha Sehgal — Human Approval Gateway Complete
 
 **Files touched:** `backend/api/db.py`, `backend/agent/banking_agent.py`, `backend/main.py`, `frontend/app.py`

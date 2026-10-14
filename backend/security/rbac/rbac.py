@@ -19,6 +19,7 @@ ROLE_HIERARCHY: dict[Role, Optional[Role]] = {
 
 ROLE_OWN_PERMISSIONS: dict[Role, set[str]] = {
     Role.CUSTOMER_SUPPORT_AGENT: {
+        "verify_customer_identity",
         "get_balance",
         "get_transaction_history",
         "transfer_funds",
@@ -309,4 +310,3 @@ def _session_scope_signal(tool_call: ToolCall):
         )
 
     return None
-      
