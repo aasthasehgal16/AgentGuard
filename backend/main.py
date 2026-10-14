@@ -1,11 +1,12 @@
 from fastapi import FastAPI
 from sqlalchemy import text
 from backend.database import engine, Base, SessionLocal
-from backend.api.db import get_recent_decisions
+from backend.api.db import get_recent_decisions, get_pending_approvals, resolve_approval
 from pydantic import BaseModel
 from backend.agent.graph import chat as agent_chat
 from backend.security.schemas import Role
 from backend.security.session_store import start_session
+from backend.agent.banking_agent import TOOL_REGISTRY
 
 app = FastAPI()
 
@@ -60,3 +61,28 @@ def decisions(limit: int = 20):
         }
         for r in results
     ]
+@app.get("/pending-approvals")
+def pending_approvals():
+    return get_pending_approvals()
+
+
+class ApprovalDecision(BaseModel):
+    approve: bool
+
+
+@app.post("/approvals/{approval_id}/resolve")
+def resolve_pending_approval(approval_id: int, decision: ApprovalDecision):
+    result = resolve_approval(approval_id, decision.approve)
+    if result is None:
+        return {"status": "error", "reason": "approval not found"}
+
+    if not decision.approve:
+        return {"status": "denied", "approval_id": approval_id}
+
+    # Approved — ab asli tool ko chalao (security check dobara nahi, kyunki
+    # human ne already manually verify kar liya hai)
+    fn = TOOL_REGISTRY.get(result["tool_name"])
+    if not fn:
+        return {"status": "error", "reason": f"unknown tool {result['tool_name']}"}
+    tool_result = fn(**result["arguments"])
+    return {"status": "approved_and_executed", "approval_id": approval_id, "result": tool_result}
