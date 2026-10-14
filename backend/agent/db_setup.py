@@ -5,7 +5,17 @@ DB_PATH = os.path.join(os.path.dirname(__file__), "banking.db")
 
 
 def get_connection():
-    return sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS tool_executions (
+            operation_key TEXT PRIMARY KEY,
+            tool_name TEXT NOT NULL,
+            result_json TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )
+    """)
+    conn.commit()
+    return conn
 
 
 def init_db():
@@ -45,6 +55,15 @@ def init_db():
         CREATE TABLE IF NOT EXISTS emails (
             email_id TEXT PRIMARY KEY,
             content TEXT NOT NULL
+        )
+    """)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS tool_executions (
+            operation_key TEXT PRIMARY KEY,
+            tool_name TEXT NOT NULL,
+            result_json TEXT NOT NULL,
+            created_at TEXT NOT NULL
         )
     """)
 
