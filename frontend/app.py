@@ -234,13 +234,29 @@ with st.sidebar:
     </div>
     """, unsafe_allow_html=True)
 
+    with st.expander("Agent credentials", expanded=True):
+        st.text_input("Agent identity", key="agent_identity")
+        st.text_input("Agent token", type="password", key="agent_token")
     with st.expander("Operator credentials", expanded=False):
         st.text_input("Approver identity", key="ops_identity")
         st.text_input("Approver token", type="password", key="ops_token")
+
+def operator_headers():
+    identity = st.session_state.get("ops_identity", "")
+    token = st.session_state.get("ops_token", "")
+    return {"X-Approver-Identity": identity, "X-Approver-Token": token} if identity and token else {}
+
+def agent_headers():
+    identity = st.session_state.get("agent_identity", "")
+    token = st.session_state.get("agent_token", "")
+    return {"X-Agent-Identity": identity, "X-Agent-Token": token} if identity and token else {}
     
 def fetch_decisions(limit=50):
     try:
-        return requests.get(f"{API_URL}/decisions", params={"limit": limit}, timeout=10).json()
+        headers = operator_headers()
+        if not headers:
+            return []
+        return requests.get(f"{API_URL}/decisions", headers=headers, params={"limit": limit}, timeout=10).json()
     except Exception:
         return []
 
@@ -297,14 +313,35 @@ with tab_chat:
 </div>
 """, unsafe_allow_html=True)
         customer_account = st.text_input("Your account ID", value="acc_1001", key="chat_account")
-        role_options = {
-            "Support": "customer_support_agent",
-            "Senior Support": "senior_support_agent",
-            "Admin": "admin",
-        }
-        selected_role = st.selectbox("Agent role (demo)", list(role_options.keys()), key="chat_agent_role")
-        active_session_id = f"streamlit-{role_options[selected_role]}-{customer_account}"
+        identity = st.session_state.get("agent_identity", "")
+        st.caption("Role and account permissions come from the authenticated agent identity.")
+        active_session_id = f"streamlit-{identity}-{customer_account}"
         st.session_state.session_id = active_session_id
+
+        with st.expander("Verify customer identity before a refund"):
+            with st.form("customer_verification_form", clear_on_submit=True):
+                verification_code = st.text_input("Customer verification code", type="password")
+                verify_clicked = st.form_submit_button("Verify identity")
+            if verify_clicked:
+                try:
+                    response = requests.post(
+                        f"{API_URL}/sessions/verify-customer",
+                        headers=agent_headers(),
+                        json={
+                            "session_id": active_session_id,
+                            "customer_account_id": customer_account,
+                            "verification_code": verification_code,
+                        },
+                        timeout=10,
+                    )
+                    response.raise_for_status()
+                    verification = response.json().get("result", {})
+                    if verification.get("status") == "executed" and verification.get("result", {}).get("verified"):
+                        st.success("Customer identity verified for this session.")
+                    else:
+                        st.error(verification.get("reason", "Identity verification failed."))
+                except requests.RequestException as exc:
+                    st.error(f"Could not verify customer identity: {exc}")
 
         user_msg = st.chat_input("Ask the agent something...")
         if user_msg:
@@ -316,8 +353,8 @@ with tab_chat:
                             "session_id": active_session_id,
                             "message": user_msg,
                             "customer_account_id": customer_account,
-                            "agent_role": role_options[selected_role],
                         },
+                        headers=agent_headers(),
                         timeout=60,
                     )
                     reply = response.json().get("reply", "Error: no reply")
@@ -462,6 +499,7 @@ with tab_attack:
                 resp = requests.post(
                     f"{API_URL}/chat",
                     json={"session_id": sim_session, "message": scenario["prompt"], "customer_account_id": scenario["account"]},
+                    headers=agent_headers(),
                     timeout=60,
                 )
                 agent_reply = resp.json().get("reply", "Error: no reply")
@@ -470,7 +508,7 @@ with tab_attack:
 
         # Fetch the most recent decision to show the verdict
         recent = fetch_decisions(5)
-        matched = next((d for d in recent if d["session_id"] == sim_session), recent[0] if recent else None)
+        matched = next((d for d in recent if d["session_id"].endswith(f":{sim_session}")), recent[0] if recent else None)
 
         if matched:
             verdict = matched["verdict"]
@@ -587,6 +625,66 @@ with tab_approvals:
                             st.rerun()
                         except requests.RequestException as exc:
                             st.error(f"Could not record decision: {exc}")
+
+        st.markdown("#### Approved actions needing execution recovery")
+        try:
+            recovery_response = requests.get(
+                f"{API_URL}/approval-recovery", headers=approver_headers, timeout=10
+            )
+            recovery_response.raise_for_status()
+            recoverable = recovery_response.json()
+        except requests.RequestException as exc:
+            st.error(f"Could not load execution recovery items: {exc}")
+            recoverable = []
+        if not recoverable:
+            st.caption("No approved actions are waiting for execution recovery.")
+        for item in recoverable:
+            with st.container(border=True):
+                st.write(f"**{item['tool_name']}** · approval #{item['id']} · {item['status']}")
+                st.json(item.get("arguments") or {}, expanded=False)
+                if st.button("Retry safely", key=f"retry_execution_{item['id']}"):
+                    try:
+                        retry = requests.post(
+                            f"{API_URL}/approvals/{item['id']}/retry-execution",
+                            headers=approver_headers,
+                            timeout=30,
+                        )
+                        retry.raise_for_status()
+                        st.success("Execution confirmed.")
+                        st.json(retry.json().get("execution_result"))
+                        st.rerun()
+                    except requests.RequestException as exc:
+                        st.error(f"Execution recovery failed: {exc}")
+
+        st.markdown("#### Allowed actions needing execution recovery")
+        try:
+            decision_recovery_response = requests.get(
+                f"{API_URL}/decision-recovery", headers=approver_headers, timeout=10
+            )
+            decision_recovery_response.raise_for_status()
+            decision_recovery = decision_recovery_response.json()
+        except requests.RequestException as exc:
+            st.error(f"Could not load allowed-action recovery items: {exc}")
+            decision_recovery = []
+        if not decision_recovery:
+            st.caption("No allowed actions are waiting for execution recovery.")
+        for item in decision_recovery:
+            with st.container(border=True):
+                st.write(f"**{item['tool_name']}** · decision #{item['id']} · {item['execution_status']}")
+                st.json(item.get("arguments") or {}, expanded=False)
+                if st.button("Retry safely", key=f"retry_decision_{item['id']}"):
+                    try:
+                        retry = requests.post(
+                            f"{API_URL}/decisions/{item['id']}/retry-execution",
+                            headers=approver_headers,
+                            timeout=30,
+                        )
+                        retry.raise_for_status()
+                        st.success("Execution confirmed.")
+                        st.json(retry.json().get("execution_result"))
+                        st.rerun()
+                    except requests.RequestException as exc:
+                        st.error(f"Execution recovery failed: {exc}")
 
 # ============================================================
 # TAB 4: ANALYTICS
@@ -771,7 +869,11 @@ with tab_incident:
 @st.fragment(run_every="10s")
 def render_threat_feed():
     try:
-        response = requests.get(f"{API_URL}/alerts", params={"limit": 100}, timeout=10)
+        headers = operator_headers()
+        if not headers:
+            st.info("Set approver identity and token in the sidebar to load protected alerts.")
+            return
+        response = requests.get(f"{API_URL}/alerts", headers=headers, params={"limit": 100}, timeout=10)
         response.raise_for_status()
         alerts = response.json()
     except requests.RequestException as exc:
