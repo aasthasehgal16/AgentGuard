@@ -86,6 +86,25 @@ class AgentSession(Base):
     created_at = Column(DateTime(timezone=True), nullable=False)
     updated_at = Column(DateTime(timezone=True), nullable=False)
     ended_at = Column(DateTime(timezone=True), nullable=True)
+    verified_accounts = Column(JSON, nullable=False, default=list)
+
+
+class CustomerVerificationAttempt(Base):
+    __tablename__ = "customer_verification_attempts"
+
+    account_id = Column(String, primary_key=True)
+    failed_attempts = Column(Integer, nullable=False, default=0)
+    locked_until = Column(DateTime(timezone=True), nullable=True)
+    updated_at = Column(DateTime(timezone=True), nullable=False)
+
+
+class CredentialThrottle(Base):
+    __tablename__ = "credential_throttles"
+
+    subject_key = Column(String, primary_key=True)
+    failed_attempts = Column(Integer, nullable=False, default=0)
+    locked_until = Column(DateTime(timezone=True), nullable=True)
+    updated_at = Column(DateTime(timezone=True), nullable=False)
 
 
 class SessionToolCall(Base):
@@ -117,12 +136,18 @@ def init_db() -> None:
             connection.execute(text("ALTER TABLE decisions ADD COLUMN IF NOT EXISTS explanation TEXT"))
             connection.execute(text("ALTER TABLE decisions ADD COLUMN IF NOT EXISTS layer_results JSON NOT NULL DEFAULT '[]'::json"))
             connection.execute(text("ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS ended_at TIMESTAMP WITH TIME ZONE"))
+            connection.execute(text("ALTER TABLE agent_sessions ADD COLUMN IF NOT EXISTS verified_accounts JSON NOT NULL DEFAULT '[]'::json"))
             connection.execute(text("""
                 UPDATE decisions
                 SET explanation = verdict || ': ' || COALESCE(reason, 'no reason recorded')
                     || ' Final risk score: ' || COALESCE(risk_score, 0)::text || '.'
                 WHERE explanation IS NULL AND verdict IN ('REVIEW', 'BLOCK')
             """))
+    elif engine.dialect.name == "sqlite":
+        with engine.begin() as connection:
+            columns = {row[1] for row in connection.execute(text("PRAGMA table_info(agent_sessions)"))}
+            if "verified_accounts" not in columns:
+                connection.execute(text("ALTER TABLE agent_sessions ADD COLUMN verified_accounts JSON NOT NULL DEFAULT '[]'"))
     _initialized = True
 
 
@@ -312,6 +337,26 @@ def get_decision(decision_id: int):
         db.close()
 
 
+def list_recoverable_decisions(limit: int = 100):
+    _ensure_db()
+    db: Session = SessionLocal()
+    try:
+        return (
+            db.query(DecisionLog)
+            .filter(
+                DecisionLog.verdict == "ALLOW",
+                DecisionLog.approval_id.is_(None),
+                DecisionLog.tool_name != "verify_customer_identity",
+                DecisionLog.execution_status.in_(["PENDING_EXECUTION", "EXECUTING", "ERROR"]),
+            )
+            .order_by(DecisionLog.timestamp.asc())
+            .limit(max(1, min(limit, 500)))
+            .all()
+        )
+    finally:
+        db.close()
+
+
 def mark_decision_execution(decision_id: int, status: str, result: Any = None) -> None:
     _ensure_db()
     db: Session = SessionLocal()
@@ -321,6 +366,16 @@ def mark_decision_execution(decision_id: int, status: str, result: Any = None) -
             raise LookupError(f"decision {decision_id} not found")
         entry.execution_status = status
         entry.execution_result = result
+        if entry.approval_id is not None:
+            approval = db.get(ApprovalRequest, entry.approval_id, with_for_update=True)
+            if approval is not None and status == "EXECUTING" and approval.status in {"APPROVED", "EXECUTION_FAILED"}:
+                approval.status = "EXECUTING"
+            elif approval is not None and status == "EXECUTED" and approval.status in {"APPROVED", "EXECUTION_FAILED", "EXECUTING"}:
+                approval.status = "EXECUTED"
+                approval.outcome = "EXECUTED"
+            elif approval is not None and status == "ERROR" and approval.status in {"APPROVED", "EXECUTING"}:
+                approval.status = "EXECUTION_FAILED"
+                approval.outcome = "EXECUTION_FAILED"
         db.commit()
     except Exception:
         db.rollback()
@@ -445,6 +500,137 @@ def get_last_retrieved_content(session_id: str) -> str | None:
     return ctx.last_retrieved_content if ctx else None
 
 
+def mark_account_verified(session_id: str, account_id: str) -> None:
+    _ensure_db()
+    db: Session = SessionLocal()
+    try:
+        session = db.query(AgentSession).filter_by(session_id=session_id).with_for_update().one_or_none()
+        if session is None or session.ended_at is not None:
+            raise LookupError("active agent session not found")
+        try:
+            ttl_minutes = max(1, int(os.getenv("AGENTGUARD_VERIFICATION_TTL_MINUTES", "10")))
+        except ValueError as exc:
+            raise ValueError("AGENTGUARD_VERIFICATION_TTL_MINUTES must be an integer") from exc
+        verified = dict(session.verified_accounts) if isinstance(session.verified_accounts, dict) else {}
+        verified[account_id] = (_utcnow() + timedelta(minutes=ttl_minutes)).isoformat()
+        session.verified_accounts = verified
+        session.updated_at = _utcnow()
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+def is_account_verified(session_id: str, account_id: str) -> bool:
+    _ensure_db()
+    db: Session = SessionLocal()
+    try:
+        session = db.get(AgentSession, session_id)
+        if not session or session.ended_at is not None or not isinstance(session.verified_accounts, dict):
+            return False
+        expires_at = session.verified_accounts.get(account_id)
+        if not expires_at:
+            return False
+        try:
+            expiry = datetime.fromisoformat(expires_at)
+        except (TypeError, ValueError):
+            return False
+        if expiry.tzinfo is None:
+            expiry = expiry.replace(tzinfo=timezone.utc)
+        return _utcnow() < expiry
+    finally:
+        db.close()
+
+
+def verification_lockout_active(account_id: str) -> bool:
+    _ensure_db()
+    db: Session = SessionLocal()
+    try:
+        attempt = db.get(CustomerVerificationAttempt, account_id)
+        if attempt is None or attempt.locked_until is None:
+            return False
+        locked_until = attempt.locked_until
+        if locked_until.tzinfo is None:
+            locked_until = locked_until.replace(tzinfo=timezone.utc)
+        return _utcnow() < locked_until
+    finally:
+        db.close()
+
+
+def record_verification_attempt(account_id: str, successful: bool) -> None:
+    _ensure_db()
+    db: Session = SessionLocal()
+    try:
+        attempt = db.query(CustomerVerificationAttempt).filter_by(account_id=account_id).with_for_update().one_or_none()
+        now = _utcnow()
+        if attempt is None:
+            attempt = CustomerVerificationAttempt(account_id=account_id, failed_attempts=0, updated_at=now)
+            db.add(attempt)
+        if successful:
+            attempt.failed_attempts = 0
+            attempt.locked_until = None
+        else:
+            attempt.failed_attempts += 1
+            try:
+                maximum = max(1, int(os.getenv("AGENTGUARD_VERIFICATION_MAX_ATTEMPTS", "5")))
+                lock_minutes = max(1, int(os.getenv("AGENTGUARD_VERIFICATION_LOCK_MINUTES", "15")))
+            except ValueError as exc:
+                raise ValueError("verification attempt settings must be integers") from exc
+            if attempt.failed_attempts >= maximum:
+                attempt.locked_until = now + timedelta(minutes=lock_minutes)
+        attempt.updated_at = now
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+def credential_throttled(subject_key: str) -> bool:
+    _ensure_db()
+    db: Session = SessionLocal()
+    try:
+        row = db.get(CredentialThrottle, subject_key)
+        if row is None or row.locked_until is None:
+            return False
+        locked_until = row.locked_until
+        if locked_until.tzinfo is None:
+            locked_until = locked_until.replace(tzinfo=timezone.utc)
+        return _utcnow() < locked_until
+    finally:
+        db.close()
+
+
+def record_credential_attempt(subject_key: str, successful: bool) -> None:
+    _ensure_db()
+    db: Session = SessionLocal()
+    try:
+        row = db.query(CredentialThrottle).filter_by(subject_key=subject_key).with_for_update().one_or_none()
+        now = _utcnow()
+        if row is None:
+            row = CredentialThrottle(subject_key=subject_key, failed_attempts=0, updated_at=now)
+            db.add(row)
+        if successful:
+            row.failed_attempts = 0
+            row.locked_until = None
+        else:
+            row.failed_attempts += 1
+            maximum = max(1, int(os.getenv("AGENTGUARD_AUTH_MAX_ATTEMPTS", "5")))
+            lock_minutes = max(1, int(os.getenv("AGENTGUARD_AUTH_LOCK_MINUTES", "15")))
+            if row.failed_attempts >= maximum:
+                row.locked_until = now + timedelta(minutes=lock_minutes)
+        row.updated_at = now
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
 def list_pending_approvals(limit: int = 100):
     _ensure_db()
     db: Session = SessionLocal()
@@ -463,6 +649,21 @@ def list_pending_approvals(limit: int = 100):
             )
             db.commit()
         return db.query(ApprovalRequest).filter_by(status="PENDING").order_by(ApprovalRequest.created_at.asc()).limit(max(1, min(limit, 500))).all()
+    finally:
+        db.close()
+
+
+def list_recoverable_approvals(limit: int = 100):
+    _ensure_db()
+    db: Session = SessionLocal()
+    try:
+        return (
+            db.query(ApprovalRequest)
+            .filter(ApprovalRequest.status.in_(["APPROVED", "EXECUTING", "EXECUTION_FAILED"]))
+            .order_by(ApprovalRequest.created_at.asc())
+            .limit(max(1, min(limit, 500)))
+            .all()
+        )
     finally:
         db.close()
 
