@@ -20,6 +20,6 @@ langgraph
 langchain-google-genai
 langchain-core
 pytest
-streamlit
+streamlit>=1.37
 requests
 plotly

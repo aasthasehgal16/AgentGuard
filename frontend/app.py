@@ -233,6 +233,10 @@ with st.sidebar:
         session_id: {st.session_state.session_id}
     </div>
     """, unsafe_allow_html=True)
+
+    with st.expander("Operator credentials", expanded=False):
+        st.text_input("Approver identity", key="ops_identity")
+        st.text_input("Approver token", type="password", key="ops_token")
     
 def fetch_decisions(limit=50):
     try:
@@ -267,7 +271,16 @@ TOOL_ICONS = {
 badge_class = {"ALLOW": "allow", "REVIEW": "review", "BLOCK": "block"}
 accent_color = {"ALLOW": "#00D4AA", "REVIEW": "#FFC107", "BLOCK": "#FF3B5C"}
 
-tab_chat, tab_attack, tab_analytics = st.tabs(["💬 Chat", "🎯 Attack Simulator", "📈 Analytics"])
+tab_chat, tab_attack, tab_analytics, tab_incident, tab_threat, tab_mules = st.tabs(
+    [
+        "💬 Chat",
+        "🧪 Attack Lab",
+        "📈 Analytics",
+        "🧾 Incident Detail",
+        "🚨 Threat Feed",
+        "🕸️ Mule Account Watchlist",
+    ]
+)
 
 # ============================================================
 # TAB 1: CHAT
@@ -283,6 +296,14 @@ with tab_chat:
 </div>
 """, unsafe_allow_html=True)
         customer_account = st.text_input("Your account ID", value="acc_1001", key="chat_account")
+        role_options = {
+            "Support": "customer_support_agent",
+            "Senior Support": "senior_support_agent",
+            "Admin": "admin",
+        }
+        selected_role = st.selectbox("Agent role (demo)", list(role_options.keys()), key="chat_agent_role")
+        active_session_id = f"streamlit-{role_options[selected_role]}-{customer_account}"
+        st.session_state.session_id = active_session_id
 
         user_msg = st.chat_input("Ask the agent something...")
         if user_msg:
@@ -290,7 +311,12 @@ with tab_chat:
                 try:
                     response = requests.post(
                         f"{API_URL}/chat",
-                        json={"session_id": st.session_state.session_id, "message": user_msg, "customer_account_id": customer_account},
+                        json={
+                            "session_id": active_session_id,
+                            "message": user_msg,
+                            "customer_account_id": customer_account,
+                            "agent_role": role_options[selected_role],
+                        },
                         timeout=60,
                     )
                     reply = response.json().get("reply", "Error: no reply")
@@ -339,10 +365,60 @@ with tab_attack:
     st.markdown("""
 <div class="section-label">
     <span class="term-dots"><span class="term-dot term-dot-red"></span><span class="term-dot term-dot-yellow"></span><span class="term-dot term-dot-green"></span></span>
-    <span class="section-label-text">ATTACK_SIMULATOR.sh</span>
+    <span class="section-label-text">ATTACK_LAB.sh</span>
 </div>
 """, unsafe_allow_html=True)
     st.caption("Pick a scenario and watch AgentGuard intercept it in real time — using the actual LLM agent, not a scripted demo.")
+
+    st.markdown("#### Red-team scorecard")
+    st.caption("Runs the fixed five-attack suite and four benign controls through the live interceptor pipeline.")
+    if st.button("Run red-team benchmark", type="primary", key="run_red_team"):
+        identity = st.session_state.get("ops_identity", "")
+        token = st.session_state.get("ops_token", "")
+        if not identity or not token:
+            st.error("Set operator credentials in the sidebar to run the benchmark.")
+        else:
+            try:
+                response = requests.post(
+                    f"{API_URL}/red-team/run",
+                    headers={"X-Approver-Identity": identity, "X-Approver-Token": token},
+                    timeout=90,
+                )
+                response.raise_for_status()
+                st.session_state.red_team_results = response.json()
+                st.session_state.red_team_ran_at = datetime.now().isoformat(timespec="seconds")
+            except requests.RequestException as exc:
+                st.error(f"Benchmark could not run: {exc}")
+
+    benchmark = st.session_state.get("red_team_results")
+    if benchmark:
+        score_cols = st.columns(5)
+        for column, label, value in zip(
+            score_cols,
+            ["Total attacks", "Caught attacks", "Missed attacks", "False positives", "Decision latency"],
+            [
+                benchmark.get("total_attacks", 0),
+                benchmark.get("caught_attacks", 0),
+                benchmark.get("missed_attacks", 0),
+                benchmark.get("false_positives", 0),
+                f"{benchmark.get('decision_latency_ms', 0):.2f} ms",
+            ],
+        ):
+            column.metric(label, value)
+        st.caption(
+            f"False-positive rate: {benchmark.get('false_positive_rate', 0) * 100:.1f}% · "
+            f"Mean attack latency: {benchmark.get('attack_latency_ms', 0):.2f} ms · "
+            f"Mean benign latency: {benchmark.get('benign_latency_ms', 0):.2f} ms · "
+            f"Last run: {st.session_state.get('red_team_ran_at', 'unknown')}"
+        )
+        st.dataframe(
+            pd.DataFrame(benchmark.get("results", [])),
+            use_container_width=True,
+            hide_index=True,
+        )
+
+    st.divider()
+    st.markdown("#### Live attack scenarios")
 
     ATTACK_SCENARIOS = {
         "Privilege Escalation": {
@@ -467,3 +543,235 @@ with tab_analytics:
                 df[["session_id", "tool_name", "verdict", "risk_score", "reason", "timestamp"]],
                 use_container_width=True, hide_index=True,
             )
+
+# ============================================================
+# TAB 4: PAPER-READY INCIDENT DETAIL
+# ============================================================
+with tab_incident:
+    st.markdown("### Security incident report")
+    st.caption(
+        "A reviewable record of why AgentGuard held or blocked a tool call. "
+        "Use the browser screenshot tool to capture this report for a paper."
+    )
+
+    incident_decisions = [
+        row for row in all_decisions if row.get("verdict") in {"REVIEW", "BLOCK"}
+    ]
+    if not incident_decisions:
+        st.info("No REVIEW or BLOCK decisions are available in the recent audit log.")
+    else:
+        decision_by_label = {
+            f"#{row['id']} · {row['verdict']} · {row['tool_name']} · {row['timestamp']}": row
+            for row in incident_decisions
+        }
+        with st.expander("Select an incident and load its full audit detail", expanded=False):
+            selected_label = st.selectbox("Incident", list(decision_by_label.keys()), key="incident_select")
+            selected_summary = decision_by_label[selected_label]
+            reviewer_id = st.session_state.get("ops_identity", "")
+            reviewer_token = st.session_state.get("ops_token", "")
+            if not reviewer_id or not reviewer_token:
+                st.caption("Set operator credentials in the sidebar to load the full audit record.")
+
+            if st.button("Load incident report", type="primary", key="load_incident"):
+                if not reviewer_id or not reviewer_token:
+                    st.error("Enter approver credentials to view tool arguments and detailed audit data.")
+                else:
+                    try:
+                        response = requests.get(
+                            f"{API_URL}/decisions/{selected_summary['id']}",
+                            headers={
+                                "X-Approver-Identity": reviewer_id,
+                                "X-Approver-Token": reviewer_token,
+                            },
+                            timeout=10,
+                        )
+                        response.raise_for_status()
+                        st.session_state.incident_detail_record = response.json()
+                        st.session_state.incident_detail_id = selected_summary["id"]
+                    except requests.RequestException as exc:
+                        st.error(f"Could not load the incident report: {exc}")
+
+        detail = st.session_state.get("incident_detail_record")
+        detail_id = st.session_state.get("incident_detail_id")
+        if detail and detail_id == selected_summary["id"]:
+            verdict = detail.get("verdict", "UNKNOWN")
+            if verdict == "BLOCK":
+                st.error("BLOCKED · Tool call was stopped before execution")
+            else:
+                st.warning("REVIEW · Tool call is waiting for human approval")
+
+            title_col, risk_col, status_col = st.columns([2, 1, 1])
+            with title_col:
+                st.markdown(f"**Tool:** `{detail.get('tool_name', 'unknown')}`")
+                st.caption(f"Incident #{detail.get('id')} · Session `{detail.get('session_id', '')}`")
+            with risk_col:
+                st.metric("Risk score", f"{float(detail.get('risk_score') or 0):.2f}")
+            with status_col:
+                st.metric("Execution status", detail.get("execution_status") or "PENDING")
+
+            st.markdown("#### Explanation")
+            explanation = detail.get("explanation") or detail.get("reason") or "No explanation was recorded."
+            st.info(explanation)
+
+            st.markdown("#### Triggered security layers")
+            layer_results = detail.get("layer_results") or []
+            if not layer_results:
+                st.info("This historical audit row predates per-layer explainability data.")
+            else:
+                for layer in layer_results:
+                    contribution = float(layer.get("risk_contribution") or 0)
+                    if not layer.get("passed", True):
+                        layer_status = "TRIGGERED"
+                    elif contribution > 0:
+                        layer_status = "RISK SIGNAL"
+                    else:
+                        layer_status = "PASSED"
+                    with st.container(border=True):
+                        layer_title_col, layer_score_col = st.columns([3, 1])
+                        with layer_title_col:
+                            st.markdown(f"**{layer.get('layer_name', 'security layer')}** · {layer_status}")
+                        with layer_score_col:
+                            st.metric("Contribution", f"{contribution:.2f}")
+                        st.code(layer.get("reason") or "No layer-specific reason recorded.", language=None)
+
+            arguments_col, summary_col = st.columns([1, 1])
+            with arguments_col:
+                st.markdown("#### Tool arguments")
+                st.json(detail.get("arguments") or {}, expanded=True)
+            with summary_col:
+                st.markdown("#### Decision record")
+                st.write(f"**Final verdict:** {verdict}")
+                st.write(f"**Agent role:** {detail.get('agent_role', 'unknown')}")
+                st.write(f"**Decision time:** {detail.get('timestamp', 'unknown')}")
+                st.markdown("**Recorded interceptor reason**")
+                st.code(detail.get("reason") or "No reason recorded.", language=None)
+                st.markdown("**RBAC and policy reasons**")
+                rbac_policy = [
+                    layer for layer in (detail.get("layer_results") or [])
+                    if layer.get("layer_name", "").lower() in {"rbac", "policy_engine"}
+                ]
+                if rbac_policy:
+                    for layer in rbac_policy:
+                        layer_state = "passed" if layer.get("passed") else "triggered"
+                        st.code(
+                            f"{layer.get('layer_name')} · risk {float(layer.get('risk_contribution') or 0):.2f} · "
+                            f"{layer_state}\n{layer.get('reason') or ''}",
+                            language=None,
+                        )
+                else:
+                    st.caption("No separate RBAC or policy layer result was recorded.")
+                if detail.get("approval_id"):
+                    st.write(f"**Approval request:** #{detail['approval_id']}")
+        elif detail:
+            st.info("Load the selected incident to display its detail report.")
+
+# ============================================================
+# PAGE: LIVE THREAT FEED WITH POLLED ALERTS
+# ============================================================
+@st.fragment(run_every="10s")
+def render_threat_feed():
+    try:
+        response = requests.get(f"{API_URL}/alerts", params={"limit": 100}, timeout=10)
+        response.raise_for_status()
+        alerts = response.json()
+    except requests.RequestException as exc:
+        st.error(f"Threat feed unavailable: {exc}")
+        return
+
+    ids = [int(item["id"]) for item in alerts if item.get("id") is not None]
+    latest_id = max(ids, default=0)
+    if "threat_feed_watermark" not in st.session_state:
+        st.session_state.threat_feed_watermark = latest_id
+    else:
+        new_alerts = [item for item in alerts if int(item.get("id", 0)) > st.session_state.threat_feed_watermark]
+        for item in reversed(new_alerts):
+            st.toast(
+                f"{item['verdict']} · {item['tool_name']} · risk {float(item['risk_score'] or 0):.2f}",
+                icon="🚨" if item["verdict"] == "BLOCK" else "⚠️",
+            )
+        st.session_state.threat_feed_watermark = max(st.session_state.threat_feed_watermark, latest_id)
+
+    blocked_alerts = sum(item.get("verdict") == "BLOCK" for item in alerts)
+    review_alerts = sum(item.get("verdict") == "REVIEW" for item in alerts)
+    metric_cols = st.columns(3)
+    metric_cols[0].metric("Active alerts", len(alerts))
+    metric_cols[1].metric("Blocks", blocked_alerts)
+    metric_cols[2].metric("High-risk reviews", review_alerts)
+    st.caption("Auto-refreshes every 10 seconds · alerts include all BLOCK decisions and REVIEW decisions with risk ≥ 0.60.")
+
+    if not alerts:
+        st.success("No blocks or high-risk reviews in the recent audit window.")
+    else:
+        for item in alerts:
+            verdict = item.get("verdict", "UNKNOWN")
+            with st.container(border=True):
+                head_cols = st.columns([1, 2, 1, 2])
+                head_cols[0].markdown(f"**{verdict} · #{item.get('id')}**")
+                head_cols[1].write(item.get("tool_name", "unknown"))
+                head_cols[2].metric("Risk", f"{float(item.get('risk_score') or 0):.2f}")
+                head_cols[3].caption(item.get("timestamp", ""))
+                st.write(item.get("explanation") or item.get("reason") or "No explanation recorded.")
+                with st.expander("Layer signals"):
+                    st.dataframe(pd.DataFrame(item.get("layer_results") or []), use_container_width=True, hide_index=True)
+
+
+with tab_threat:
+    st.markdown("### Threat Feed")
+    st.caption("Live security alerts from persisted decisions.")
+    render_threat_feed()
+
+# ============================================================
+# PAGE: MULE ACCOUNT WATCHLIST
+# ============================================================
+with tab_mules:
+    st.markdown("### Mule Account Watchlist")
+    st.caption(
+        "Heuristic leads from destinations on REVIEW/BLOCK outbound transfers. "
+        "A watchlist entry is not a confirmed mule-account finding."
+    )
+    identity = st.session_state.get("ops_identity", "")
+    token = st.session_state.get("ops_token", "")
+    if not identity or not token:
+        st.info("Set operator credentials in the sidebar to load the protected watchlist.")
+    else:
+        try:
+            response = requests.get(
+                f"{API_URL}/watchlist/mule-accounts",
+                params={"limit": 100},
+                headers={"X-Approver-Identity": identity, "X-Approver-Token": token},
+                timeout=10,
+            )
+            response.raise_for_status()
+            watchlist = response.json().get("accounts", [])
+        except requests.RequestException as exc:
+            st.error(f"Watchlist unavailable: {exc}")
+            watchlist = []
+
+        if watchlist:
+            flagged_transfers = sum(item["flagged_transfer_count"] for item in watchlist)
+            watch_cols = st.columns(3)
+            watch_cols[0].metric("Flagged destinations", len(watchlist))
+            watch_cols[1].metric("Flagged transfers", flagged_transfers)
+            watch_cols[2].metric("Highest watch score", f"{max(item['watch_score'] for item in watchlist):.1f}")
+            st.dataframe(
+                pd.DataFrame([
+                    {
+                        "Destination account": item["account_id"],
+                        "Heuristic score": item["watch_score"],
+                        "Flagged transfers": item["flagged_transfer_count"],
+                        "Max risk": item["max_risk_score"],
+                        "Last flagged": item["last_flagged_at"],
+                        "Latest verdict": item["latest_verdict"],
+                    }
+                    for item in watchlist
+                ]),
+                use_container_width=True,
+                hide_index=True,
+            )
+            selected_account = st.selectbox(
+                "Review evidence", [item["account_id"] for item in watchlist], key="mule_account_detail"
+            )
+            selected_evidence = next(item for item in watchlist if item["account_id"] == selected_account)
+            st.json(selected_evidence, expanded=True)
+        else:
+            st.info("No flagged transfer destinations are currently on the watchlist.")
