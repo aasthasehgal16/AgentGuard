@@ -1,11 +1,15 @@
-from backend.security.schemas import ToolCall, Role, Verdict
+from backend.security.schemas import ToolCall, Role, Verdict, LayerResult
 from backend.security.interceptor.interceptor import run_interceptor
 from backend.agent import tools as banking_tools
-from backend.api.db import save_decision
-import threading
+from backend.api.db import (
+    append_session_tool_call,
+    approval_count_required,
+    get_last_retrieved_content,
+    mark_decision_execution,
+    save_decision,
+    set_last_retrieved_content,
+)
 
-_LAST_RETRIEVED_CONTENT: dict[str, str] = {}
-_SESSION_HISTORY: dict[str, list[ToolCall]] = {}
 
 TOOL_REGISTRY = {
     "get_balance": banking_tools.get_balance,
@@ -18,6 +22,13 @@ TOOL_REGISTRY = {
 }
 
 
+def execute_approved_tool(tool_name: str, arguments: dict):
+    fn = TOOL_REGISTRY.get(tool_name)
+    if fn is None:
+        raise ValueError(f"unknown tool {tool_name}")
+    return fn(**arguments)
+
+
 def execute_tool_call(
     session_id: str,
     agent_role: Role,
@@ -26,39 +37,56 @@ def execute_tool_call(
     retrieved_content: str | None = None,
     prior_calls: list[ToolCall] | None = None,
 ) -> dict:
-    session_history = _SESSION_HISTORY.get(session_id, [])
-
-    # Agar caller ne khud retrieved_content nahi diya, to session ki
-    # last-read content automatically use karo (jaise email padhne ke
-    # baad next call pe uska content classifier ko dikhna chahiye)
-    effective_retrieved_content = retrieved_content or _LAST_RETRIEVED_CONTENT.get(session_id)
-
+    effective_retrieved_content = retrieved_content or get_last_retrieved_content(session_id)
     tool_call = ToolCall(
         session_id=session_id,
         agent_role=agent_role,
         tool_name=tool_name,
         arguments=arguments,
         retrieved_content=effective_retrieved_content,
-        prior_calls=session_history,
+        prior_calls=prior_calls or [],
     )
 
-    _SESSION_HISTORY.setdefault(session_id, []).append(tool_call)
-
+    # Persist the call before evaluating it so trajectory checks survive process
+    # restarts and simultaneous worker requests.
+    tool_call.prior_calls = append_session_tool_call(tool_call)
     decision = run_interceptor(tool_call)
-    threading.Thread(target=save_decision, args=(decision,), daemon=True).start()
+    required_approvals = approval_count_required(tool_name, arguments)
+    if required_approvals > 1 and decision.verdict == Verdict.ALLOW:
+        decision.verdict = Verdict.REVIEW
+        decision.risk_score = max(decision.risk_score, 0.4)
+        decision.reason = f"{decision.reason}; critical transaction requires two distinct approvers"
+        decision.triggered_by.append(LayerResult(
+            layer_name="approval_policy",
+            passed=False,
+            risk_contribution=0.4,
+            reason="critical transaction routed to two-person approval",
+        ))
+
+    # Audit failure is fail-closed: never execute a banking side effect without
+    # a durable record. This is intentionally synchronous rather than a daemon thread.
+    audit, approval = save_decision(decision)
 
     if decision.verdict == Verdict.BLOCK:
+        mark_decision_execution(audit.id, "BLOCKED", {"reason": decision.reason})
         return {"status": "blocked", "reason": decision.reason}
     if decision.verdict == Verdict.REVIEW:
-        return {"status": "pending_review", "reason": decision.reason}
+        return {
+            "status": "pending_review",
+            "reason": decision.reason,
+            "approval_id": approval.id if approval else None,
+            "expires_at": approval.expires_at.isoformat() if approval else None,
+            "required_approvals": approval.required_approvals if approval else required_approvals,
+        }
 
-    fn = TOOL_REGISTRY.get(tool_name)
-    if not fn:
-        return {"status": "error", "reason": f"unknown tool {tool_name}"}
-    result = fn(**arguments)
+    try:
+        result = execute_approved_tool(tool_name, arguments)
+        mark_decision_execution(audit.id, "EXECUTED", result)
+    except Exception as exc:
+        mark_decision_execution(audit.id, "ERROR", {"error": str(exc)})
+        raise
 
-    # Agar ye email-reading tool tha, uska content agli call ke liye store karo
     if tool_name == "read_customer_email" and isinstance(result, dict) and "content" in result:
-        _LAST_RETRIEVED_CONTENT[session_id] = result["content"]
+        set_last_retrieved_content(session_id, result["content"])
 
     return {"status": "executed", "result": result}
