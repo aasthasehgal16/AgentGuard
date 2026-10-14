@@ -271,10 +271,11 @@ TOOL_ICONS = {
 badge_class = {"ALLOW": "allow", "REVIEW": "review", "BLOCK": "block"}
 accent_color = {"ALLOW": "#00D4AA", "REVIEW": "#FFC107", "BLOCK": "#FF3B5C"}
 
-tab_chat, tab_attack, tab_analytics, tab_incident, tab_threat, tab_mules = st.tabs(
+tab_chat, tab_attack, tab_approvals, tab_analytics, tab_incident, tab_threat, tab_mules = st.tabs(
     [
         "💬 Chat",
         "🧪 Attack Lab",
+        "✅ Approvals",
         "📈 Analytics",
         "🧾 Incident Detail",
         "🚨 Threat Feed",
@@ -489,7 +490,106 @@ with tab_attack:
             st.write(agent_reply)
 
 # ============================================================
-# TAB 3: ANALYTICS
+# TAB 3: HUMAN APPROVAL GATEWAY
+# ============================================================
+with tab_approvals:
+    st.markdown("### Pending human approvals")
+    st.caption("Review held tool calls and record an authenticated approval or rejection.")
+    approver_identity = st.session_state.get("ops_identity", "")
+    approver_token = st.session_state.get("ops_token", "")
+
+    if not approver_identity or not approver_token:
+        st.info("Set approver identity and token in the sidebar to load and resolve requests.")
+    else:
+        approver_headers = {
+            "X-Approver-Identity": approver_identity,
+            "X-Approver-Token": approver_token,
+        }
+        try:
+            response = requests.get(
+                f"{API_URL}/approvals", headers=approver_headers, params={"limit": 100}, timeout=10
+            )
+            response.raise_for_status()
+            pending_approvals = response.json()
+        except requests.RequestException as exc:
+            st.error(f"Could not load pending approvals: {exc}")
+            pending_approvals = []
+
+        if not pending_approvals:
+            st.success("No pending approval requests.")
+        for approval in pending_approvals:
+            approval_id = approval["id"]
+            with st.container(border=True):
+                st.markdown(
+                    f"**{approval['tool_name']}** · request #{approval_id} · "
+                    f"{approval.get('required_approvals', 1)} approval(s) required"
+                )
+                st.caption(
+                    f"Session `{approval['session_id']}` · expires {approval.get('expires_at', 'unknown')}"
+                )
+                try:
+                    detail_response = requests.get(
+                        f"{API_URL}/approvals/{approval_id}", headers=approver_headers, timeout=10
+                    )
+                    detail_response.raise_for_status()
+                    detail = detail_response.json()
+                    decision_response = requests.get(
+                        f"{API_URL}/decisions/{approval['decision_id']}",
+                        headers=approver_headers,
+                        timeout=10,
+                    )
+                    decision_response.raise_for_status()
+                    decision = decision_response.json()
+                    st.write(decision.get("explanation") or decision.get("reason") or "No explanation recorded.")
+                    st.json(approval.get("arguments") or {}, expanded=True)
+                    actions = detail.get("actions") or []
+                    if actions:
+                        st.write(
+                            f"Recorded approvals: {sum(action['outcome'] == 'APPROVE' for action in actions)}"
+                            f" / {approval.get('required_approvals', 1)}"
+                        )
+                        for action in actions:
+                            st.caption(
+                                f"{action['approver_identity']} · {action['outcome']} · "
+                                f"{action['decided_at']} · {action.get('comments') or 'No comment'}"
+                            )
+                except requests.RequestException as exc:
+                    st.error(f"Could not load request detail: {exc}")
+                    continue
+
+                comments = st.text_input("Decision comments", key=f"approval_comments_{approval_id}")
+                approve_col, reject_col = st.columns(2)
+                for column, label, outcome in (
+                    (approve_col, "✅ Approve", "APPROVE"),
+                    (reject_col, "❌ Reject", "REJECT"),
+                ):
+                    if column.button(label, key=f"approval_{outcome.lower()}_{approval_id}"):
+                        try:
+                            result = requests.post(
+                                f"{API_URL}/approvals/{approval_id}/decision",
+                                headers=approver_headers,
+                                json={
+                                    "approver_identity": approver_identity,
+                                    "approver_token": approver_token,
+                                    "outcome": outcome,
+                                    "comments": comments or None,
+                                },
+                                timeout=30,
+                            )
+                            result.raise_for_status()
+                            payload = result.json()
+                            if outcome == "APPROVE":
+                                st.success(f"Approval recorded: {payload.get('status')}")
+                                if payload.get("execution_result") is not None:
+                                    st.json(payload["execution_result"])
+                            else:
+                                st.warning(f"Request rejected: {payload.get('status')}")
+                            st.rerun()
+                        except requests.RequestException as exc:
+                            st.error(f"Could not record decision: {exc}")
+
+# ============================================================
+# TAB 4: ANALYTICS
 # ============================================================
 with tab_analytics:
     st.markdown("""
