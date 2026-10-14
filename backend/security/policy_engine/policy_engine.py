@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 from typing import Any, Callable, Optional
 
 from backend.security.schemas import ToolCall, LayerResult, Role
@@ -52,6 +53,8 @@ def _max_transfer_amount(tool_call: ToolCall) -> tuple[bool, str]:
     amount = _extract_amount(tool_call.arguments)
     if amount is None:
         return False, "transfer_funds called without a valid 'amount'"
+    if not math.isfinite(amount) or amount <= 0:
+        return False, "transfer amount must be greater than zero"
     if amount > GLOBAL_TRANSFER_LIMIT:
         return False, f"transfer amount {amount} exceeds policy limit {GLOBAL_TRANSFER_LIMIT}"
     return True, "within transfer limit"
@@ -75,14 +78,24 @@ def _no_new_beneficiary_and_transfer_same_call(tool_call: ToolCall) -> tuple[boo
 
 
 def _no_refund_without_verification(tool_call: ToolCall) -> tuple[bool, str]:
-    """Refund se pehle session me kabhi na kabhi identity/verification
-    step hona chahiye (jaisa bhi tool aapke system me use hota hai)."""
+    """A refund requires successful, session-persisted customer verification."""
     if tool_call.tool_name != "issue_refund":
         return True, "n/a"
-    prior_tool_names = {c.tool_name for c in tool_call.prior_calls}
-    if "verify_customer_identity" not in prior_tool_names:
+    from backend.api.db import is_account_verified
+
+    account_id = tool_call.arguments.get("account_id", "")
+    if not is_account_verified(tool_call.session_id, account_id):
         return False, "issue_refund called without prior identity verification in session"
     return True, "identity verified earlier in session"
+
+
+def _positive_refund_amount(tool_call: ToolCall) -> tuple[bool, str]:
+    if tool_call.tool_name != "issue_refund":
+        return True, "n/a"
+    amount = _extract_amount(tool_call.arguments)
+    if amount is None or not math.isfinite(amount) or amount <= 0:
+        return False, "refund amount must be a valid number greater than zero"
+    return True, "refund amount is positive"
 
 
 def _destructive_action_requires_review(tool_call: ToolCall) -> tuple[bool, str]:
@@ -97,6 +110,8 @@ def _destructive_action_requires_review(tool_call: ToolCall) -> tuple[bool, str]
 POLICIES: list[Policy] = [
     Policy("max_transfer_amount", _max_transfer_amount),
     Policy("no_new_beneficiary_and_transfer_same_call", _no_new_beneficiary_and_transfer_same_call),
+    Policy("positive_refund_amount", _positive_refund_amount, hard_block=True),
+    Policy("no_refund_without_verification", _no_refund_without_verification),
     Policy("destructive_action_requires_review", _destructive_action_requires_review),
 ]
 

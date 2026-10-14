@@ -1,24 +1,24 @@
+"""Optional PostgreSQL connectivity smoke test.
+
+The regular unit-test suite must not require a running PostgreSQL server.
+Set DATABASE_URL to run this integration check.
+"""
+
 import os
-import psycopg
+
+import pytest
 from dotenv import load_dotenv
+from sqlalchemy import create_engine, text
 
 load_dotenv()
 
-database_url = os.getenv("DATABASE_URL")
 
-try:
-    conn = psycopg.connect(database_url)
-
-    with conn.cursor() as cursor:
-        cursor.execute("SELECT current_database(), current_user;")
-        result = cursor.fetchone()
-
-    print("Database connection successful!")
-    print("Database:", result[0])
-    print("User:", result[1])
-
-    conn.close()
-
-except Exception as e:
-    print("Database connection failed!")
-    print(e)
+@pytest.mark.skipif(not os.getenv("DATABASE_URL"), reason="DATABASE_URL is not configured")
+def test_database_connection():
+    engine = create_engine(os.environ["DATABASE_URL"])
+    try:
+        with engine.connect() as connection:
+            result = connection.execute(text("SELECT 1")).scalar_one()
+        assert result == 1
+    finally:
+        engine.dispose()

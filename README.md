@@ -93,7 +93,7 @@ Every tool call passes through four independent checks before it is allowed to e
 ```
 AgentGuard/
 ├── backend/
-│   ├── main.py                     FastAPI app: /chat, /decisions, /pending-approvals, /approvals/{id}/resolve
+│   ├── main.py                     FastAPI app: authenticated chat, decisions, alerts, approvals, watchlist, red-team
 │   ├── database.py                 SQLAlchemy engine/session setup (PostgreSQL)
 │   ├── agent/
 │   │   ├── graph.py                 LangGraph agent definition (Gemini + tool binding)
@@ -104,7 +104,7 @@ AgentGuard/
 │   │   └── attack_generation.py     The 5-attack benchmark suite
 │   ├── security/
 │   │   ├── schemas.py               Shared data contracts (ToolCall, Decision, Verdict, Role, LayerResult)
-│   │   ├── session_store.py         Active session registry (session-scope RBAC checks)
+│   │   ├── session_store.py         Persistent session registry (session-scope RBAC checks)
 │   │   ├── rbac/rbac.py
 │   │   ├── policy_engine/policy_engine.py
 │   │   ├── risk_engine/risk_engine.py
@@ -113,7 +113,7 @@ AgentGuard/
 │   └── api/
 │       └── db.py                    PostgreSQL models + decision/approval persistence functions
 ├── frontend/
-│   └── app.py                       Streamlit dashboard (Chat, Attack Simulator, Approvals, Analytics)
+│   └── app.py                       Streamlit dashboard (Chat, Attack Lab, Approvals, Analytics, Incident, Threat Feed, Watchlist)
 ├── test/
 │   ├── test_rbac.py
 │   ├── test_policy_engine.py
@@ -153,6 +153,14 @@ Create a `.env` file in the project root:
 ```
 GEMINI_API_KEY=your_gemini_api_key_here
 DATABASE_URL=postgresql://<user>:<password>@localhost:5432/agentguard
+AGENTGUARD_USER_TOKENS={"support.jyotsna":{"token":"replace-with-a-unique-secret-16-chars-min","role":"customer_support_agent","account_ids":["acc_1001"],"expires_at":"2027-01-01T00:00:00Z"}}
+AGENTGUARD_APPROVER_TOKENS={"approver.jyotsna":{"token":"replace-with-a-different-unique-secret-16-chars-min","expires_at":"2027-01-01T00:00:00Z"}}
+AGENTGUARD_CUSTOMER_VERIFICATION_CODES={"acc_1001":"replace-with-an-out-of-band-customer-code"}
+AGENTGUARD_VERIFICATION_TTL_MINUTES=10
+AGENTGUARD_VERIFICATION_MAX_ATTEMPTS=5
+AGENTGUARD_VERIFICATION_LOCK_MINUTES=15
+AGENTGUARD_AUTH_MAX_ATTEMPTS=5
+AGENTGUARD_AUTH_LOCK_MINUTES=15
 ```
 
 Get a free Gemini API key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey).
@@ -189,12 +197,17 @@ $env:PYTHONPATH = "."; uvicorn backend.main:app --reload
 $env:PYTHONPATH = "."; streamlit run frontend\app.py
 ```
 
-The dashboard opens automatically in your browser (`localhost:8501`). It has four tabs:
+The dashboard opens automatically in your browser (`localhost:8501`). Configure user and approver credentials before using protected features. User and approver entries require unique tokens of at least 16 characters plus a timezone-aware `expires_at`; rotate them by replacing the token and expiry in the secret configuration. Failed authentication attempts are throttled persistently. Agent role and accessible accounts come from `AGENTGUARD_USER_TOKENS`; clients cannot select a role in the chat request. Enter customer verification codes in the dashboard's verification form before requesting a refund; codes are submitted directly to the backend and are not sent to the language model. Deliver codes out of band.
+
+The dashboard includes these pages:
 
 - **Chat** — talk to the banking agent directly; a live decision log sits alongside it
-- **Attack Simulator** — pick one of five pre-built attack scenarios and run it through the real agent
+- **Attack Lab** — run fixed red-team interceptor scenarios or live agent prompts
 - **Approvals** — any action flagged `REVIEW` sits here until a human approves or denies it
 - **Analytics** — verdict distribution, decisions-by-tool breakdown, and the full decision log
+- **Incident Detail, Threat Feed, Mule Account Watchlist** — protected operational views
+
+Transfers reject non-positive amounts and atomically debit the sender, credit the recipient, and record both transaction entries in the mock SQLite database. Refunds require successful session-scoped identity verification first; verification expires, and repeated failures lock verification for the configured interval. Refunds are written to transaction history; account closure removes linked mock transaction and beneficiary rows. Banking operations remain mock local-data actions, not production payment integration.
 
 ---
 
@@ -250,7 +263,7 @@ for r in rows:
 
 ## Roadmap
 
-See `docs/DEVLOG.md` for the detailed development history. Planned next steps include adaptive risk scoring from human-approval feedback, cross-session attack correlation, LLM-generated plain-English explanations for every verdict, a continuous adversarial red-teaming pipeline, and extending AgentGuard to a second agent domain to prove it generalizes beyond banking.
+See `docs/DEVLOG.md` for the detailed development history. Future work includes adaptive risk scoring from approval feedback, continuous adversarial red-teaming, and extending AgentGuard to a second agent domain.
 
 ## Durable audit and approvals
 
@@ -271,16 +284,26 @@ Optional settings:
 - `AGENTGUARD_APPROVAL_EXPIRY_MINUTES` (default `30`)
 - `AGENTGUARD_REQUIRE_TWO_PERSON_APPROVAL` (default `false`)
 - `AGENTGUARD_CRITICAL_TRANSFER_AMOUNT` (default `5000`)
+- `AGENTGUARD_VERIFICATION_TTL_MINUTES` (default `10`)
+- `AGENTGUARD_VERIFICATION_MAX_ATTEMPTS` (default `5`)
+- `AGENTGUARD_VERIFICATION_LOCK_MINUTES` (default `15`)
+- `AGENTGUARD_AUTH_MAX_ATTEMPTS` (default `5`)
+- `AGENTGUARD_AUTH_LOCK_MINUTES` (default `15`)
 
 When two-person approval is enabled, account closures, refunds, and transfers
 at or above the configured critical amount require two distinct approvers.
+Banking side effects carry the persisted decision ID as an idempotency key in
+SQLite. If a worker stops between the PostgreSQL audit update and mock banking
+commit, protected recovery queues can safely replay the operation; the same
+SQLite transaction returns its original result instead of applying it twice.
 
 ## Dashboard and demo
 
-The Streamlit dashboard includes a demo role selector (Support, Senior Support,
-and Admin), an Approvals page, Threat Feed, Incident Detail, Mule Account
-Watchlist, and Attack Lab, alongside Chat and Analytics. The role selector is
-for exercising RBAC in the demo; it is not authenticated operator identity.
+The Streamlit dashboard includes Chat, Attack Lab, Approvals, Analytics,
+Incident Detail, Threat Feed, and Mule Account Watchlist. The chat interface
+does not allow role selection: the backend obtains the role and allowed account
+IDs from the authenticated identity configuration. Operational pages require
+the separate approver credentials.
 
 The Threat Feed refreshes every 10 seconds and surfaces all BLOCK decisions and
 REVIEW decisions with risk scores of at least `0.60`. The watchlist ranks
