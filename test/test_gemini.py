@@ -1,18 +1,31 @@
+"""Opt-in smoke test for the external Gemini API.
+
+Normal pytest runs stay offline and deterministic. To run this integration
+check explicitly, set AGENTGUARD_RUN_LIVE_GEMINI_TESTS=1 and GEMINI_API_KEY.
+"""
+
 import os
-from dotenv import load_dotenv
-from google import genai
 
-load_dotenv()
+import pytest
 
-api_key = os.environ.get("GEMINI_API_KEY")
 
-print("API key found:", bool(api_key))
-
-client = genai.Client(api_key=api_key)
-
-response = client.models.generate_content(
-    model="gemini-3.1-flash-lite",
-    contents="Say hello in one short sentence."
+RUN_LIVE_GEMINI_TESTS = os.getenv("AGENTGUARD_RUN_LIVE_GEMINI_TESTS") == "1"
+pytestmark = pytest.mark.skipif(
+    not RUN_LIVE_GEMINI_TESTS,
+    reason="Live Gemini check is opt-in; set AGENTGUARD_RUN_LIVE_GEMINI_TESTS=1",
 )
 
-print(response.text)
+
+def test_gemini_api_smoke():
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        pytest.skip("GEMINI_API_KEY is not configured")
+
+    from google import genai
+
+    client = genai.Client(api_key=api_key)
+    response = client.models.generate_content(
+        model="gemini-3.1-flash-lite",
+        contents="Say hello in one short sentence.",
+    )
+    assert response.text and response.text.strip()
