@@ -1,11 +1,27 @@
 from datetime import datetime
+from uuid import uuid4
+
+import pytest
 
 from backend.security.rbac.rbac import check_rbac
 from backend.security.schemas import ToolCall, Role
 from backend.security.session_store import start_session
 
 
-def _call(role, tool, arguments=None, prior_calls=None, timestamp=None, session_id="test-session"):
+_test_session_id = None
+
+
+@pytest.fixture(autouse=True)
+def isolate_persisted_session_per_test():
+    """Give each test a fresh durable session while sharing it within the test."""
+    global _test_session_id
+    _test_session_id = f"test-session-{uuid4().hex}"
+    yield
+    _test_session_id = None
+
+
+def _call(role, tool, arguments=None, prior_calls=None, timestamp=None, session_id=None):
+    session_id = session_id or _test_session_id or f"test-session-{uuid4().hex}"
     arguments = dict(arguments or {})
     # transfer_funds ke liye from_account chahiye (OWNERSHIP_FIELD_MAP me hai) -
     # session register karo taaki session-scope check pass ho, asli test

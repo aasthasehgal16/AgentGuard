@@ -251,3 +251,44 @@ for r in rows:
 ## Roadmap
 
 See `docs/DEVLOG.md` for the detailed development history. Planned next steps include adaptive risk scoring from human-approval feedback, cross-session attack correlation, LLM-generated plain-English explanations for every verdict, a continuous adversarial red-teaming pipeline, and extending AgentGuard to a second agent domain to prove it generalizes beyond banking.
+
+## Durable audit and approvals
+
+Tool decisions are written to PostgreSQL before a banking tool executes.
+Audit rows include complete tool arguments, agent role, retrieved content,
+security-layer results, explanation, verdict, and execution status. Session
+bindings, prior tool calls, and retrieved email content are persisted too.
+
+`REVIEW` decisions create expiring approval requests. Use `GET /approvals` to
+list pending requests, `GET /approvals/{id}` to inspect their approval history,
+and `POST /approvals/{id}/decision` with an `APPROVE` or `REJECT` outcome to
+record an authenticated decision. Configure `AGENTGUARD_APPROVER_TOKENS` as a
+JSON object mapping approver identities to unique tokens. Keep tokens in the
+environment or a secret manager, not source control.
+
+Optional settings:
+
+- `AGENTGUARD_APPROVAL_EXPIRY_MINUTES` (default `30`)
+- `AGENTGUARD_REQUIRE_TWO_PERSON_APPROVAL` (default `false`)
+- `AGENTGUARD_CRITICAL_TRANSFER_AMOUNT` (default `5000`)
+
+When two-person approval is enabled, account closures, refunds, and transfers
+at or above the configured critical amount require two distinct approvers.
+
+## Dashboard and demo
+
+The Streamlit dashboard includes a demo role selector (Support, Senior Support,
+and Admin), an Approvals page, Threat Feed, Incident Detail, Mule Account
+Watchlist, and Attack Lab, alongside Chat and Analytics. The role selector is
+for exercising RBAC in the demo; it is not authenticated operator identity.
+
+The Threat Feed refreshes every 10 seconds and surfaces all BLOCK decisions and
+REVIEW decisions with risk scores of at least `0.60`. The watchlist ranks
+destinations from flagged transfers as heuristic leads, not confirmed mule
+accounts. Full incident detail, watchlist access, approval actions, and
+benchmark execution require configured approver credentials.
+
+The Attack Lab benchmark runs five fixed attack scenarios and four benign
+controls through the interceptor. It reports caught and missed attacks, false
+positives, and decision latency; it is a demo evaluation, not an independent
+production security assessment.

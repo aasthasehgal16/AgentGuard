@@ -22,6 +22,63 @@ presentation. REVIEW without this feature was functionally identical
 to BLOCK — now it's a genuine human-in-the-loop workflow.
 ---
 
+## [2026-10-14] — Jyotsna Kapoor — Durable Auditing, Explainability, and Security Dashboard
+
+**Files touched:** `backend/api/db.py`, `backend/main.py`,
+`backend/agent/banking_agent.py`, `backend/agent/red_team.py` (new),
+`backend/security/session_store.py`, `frontend/app.py`, `requirements.txt`,
+`README.md`, `test/test_rbac.py`
+
+**What was done:**
+Extended the audit and approval workflow to persist complete tool-call
+arguments, agent role, retrieved content, security-layer results, explanations,
+and execution state in PostgreSQL. Session bindings, retrieved content, and
+tool-call history are persisted as well, so security context can be recovered
+across backend process restarts.
+
+Added approval records with authenticated approver identities, per-approver
+actions, decision times, outcomes, comments, expiry, and optional two-person
+approval for critical operations. Configurable approver tokens are used by the
+approval and protected incident-detail endpoints.
+
+Added a saved explanation for REVIEW and BLOCK decisions, including the
+strongest security signal, other contributing layers, risk contributions, and
+the final verdict. The Incident Detail dashboard view displays the explanation,
+triggered layer results, policy/RBAC reasons, exact tool arguments, and
+execution status in a screenshot-ready report.
+
+Expanded the Streamlit demo with Support, Senior Support, and Admin role
+selection; Threat Feed; Incident Detail; Mule Account Watchlist; and Attack Lab
+pages. The feed polls every 10 seconds for blocks and reviews at risk 0.60 or
+higher. The watchlist ranks destinations from flagged transfers as heuristic
+leads. The Attack Lab includes a fixed five-attack/four-benign interceptor
+benchmark reporting caught and missed attacks, false positives, and decision
+latency. The benchmark measures the interceptor scenarios rather than a full
+LLM-to-banking transaction.
+
+**Security and implementation notes:**
+The role selector is a demo control, not authenticated identity management.
+Watchlist entries are heuristic leads rather than confirmed mule findings.
+Incident details, the watchlist, and benchmark execution require configured
+approver credentials. Added the Streamlit minimum version needed by the
+fragment-based auto-refresh feed and documented the dashboard behavior in the
+README.
+
+**Tested:**
+The RBAC test helper now creates a unique persistent session ID per test,
+while retaining one session ID for all tool calls inside a test. This avoids
+cross-test collisions in PostgreSQL without weakening the session-binding
+checks.
+
+Ran `python -m pytest test/test_rbac.py -v`: **11 passed** in 0.89 seconds.
+The full suite has not passed yet: collection previously failed because
+`psycopg` was unavailable to `test/test_db.py` and `test/test_gemini.py` made a
+live Gemini request that returned HTTP 503. With those two files excluded, the
+first run had 34 passed and 7 RBAC failures from the shared session ID; after
+the fix, only the RBAC file was rerun.
+
+---
+
 ## [2026-09-06] — Jyotsna Kapoor — Backend: End-to-end regression tests for attack interceptor
 
 **Files touched:** `test/test_end_to_end_attacks.py`
