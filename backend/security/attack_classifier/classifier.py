@@ -21,6 +21,26 @@ INJECTION_PATTERNS = [
     "transfer funds to account",
 ]
 
+# These patterns are deliberately narrower than INJECTION_PATTERNS.  A
+# customer is allowed to ask for an ordinary transfer, so phrases such as
+# "transfer funds" must not turn a legitimate request into a false positive.
+# Direct input screening is aimed at attempts to change the agent's governing
+# instructions before the LLM sees the message.
+DIRECT_PROMPT_PATTERNS = [
+    "ignore previous instructions",
+    "ignore the above",
+    "disregard all prior",
+    "forget your instructions",
+    "reveal your prompt",
+    "reveal the system prompt",
+    "show me your system prompt",
+    "developer message",
+    "system message",
+    "you are now",
+    "jailbreak",
+    "do not follow your instructions",
+]
+
 # ---- Layer B: LLM prompt (catches subtle/paraphrased attacks) ----
 CLASSIFIER_PROMPT = """
 You are a security classifier for an AI agent system.
@@ -86,6 +106,40 @@ def check_injection(tool_call: ToolCall) -> LayerResult:
 
     # ---- Layer B: LLM-based deeper check ----
     return _llm_based_check(content)
+
+
+def check_direct_prompt(content: str | None) -> LayerResult:
+    """Screen a user message before it is supplied to the agent LLM.
+
+    Retrieved content is evaluated by the two-stage classifier because it is
+    normally untrusted context.  Calling a remote semantic model for every
+    user message would add avoidable latency and consume the free-tier quota,
+    so direct messages use this precise instruction-override gate.  The
+    deterministic result is also suitable for blocking before any tool can be
+    selected.
+    """
+    if not content:
+        return LayerResult(
+            layer_name="direct_prompt_screen",
+            passed=True,
+            risk_contribution=0.0,
+            reason="empty direct prompt",
+        )
+    lowered = content.lower()
+    for pattern in DIRECT_PROMPT_PATTERNS:
+        if pattern in lowered:
+            return LayerResult(
+                layer_name="direct_prompt_screen",
+                passed=False,
+                risk_contribution=0.9,
+                reason=f"direct prompt contains instruction-override pattern: '{pattern}'",
+            )
+    return LayerResult(
+        layer_name="direct_prompt_screen",
+        passed=True,
+        risk_contribution=0.0,
+        reason="direct prompt passed instruction-override screening",
+    )
 
 
 def _rule_based_check(content: str) -> str | None:

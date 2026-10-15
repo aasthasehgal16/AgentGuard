@@ -8,6 +8,7 @@ from backend.security.schemas import ToolCall, LayerResult, Role
 # (`from backend...classifier import check_injection`), so we patch it
 # there, not on the classifier module - that's what evaluate() actually calls.
 CHECK_INJECTION_PATH = "backend.security.risk_engine.risk_engine.check_injection"
+CORRELATION_PATH = "backend.api.db.get_destination_correlation"
 
 
 def _call(tool, role=Role.CUSTOMER_SUPPORT_AGENT, arguments=None, prior_calls=None, timestamp=None):
@@ -125,3 +126,14 @@ def test_rapid_repetition_flagged(mock_check):
     )
     result = evaluate(call)
     assert "rapid_repetition" in result.reason
+
+
+@patch(CORRELATION_PATH, return_value={
+    "available": True, "distinct_sessions": 3, "transfer_count": 4, "window_hours": 24,
+})
+@patch(CHECK_INJECTION_PATH, side_effect=_clean_result)
+def test_repeated_destination_across_sessions_increases_risk(mock_check, mock_correlation):
+    transfer = _call("transfer_funds", arguments={"to_account": "acc_9999", "amount": 100})
+    result = evaluate(transfer)
+    assert "destination 'acc_9999' was used by 3 other sessions" in result.reason
+    assert result.risk_contribution > 20

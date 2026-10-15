@@ -69,6 +69,7 @@ Every tool call passes through four independent checks before it is allowed to e
 | **Policy Engine** | Business rules with severity levels and hard-block policies (e.g. destructive actions always require review) |
 | **Attack Classifier** | Two-layer detection — a fast rule-based filter, falling back to a Gemini LLM semantic check for subtle/paraphrased injection attempts |
 | **Risk Engine** | Combines classifier signal, tool/role sensitivity, parameter anomalies, and session trajectory into one weighted risk score |
+| **Adaptive Risk Model** | Optional persisted logistic-regression signal trained from resolved human approvals; advisory only and cannot override deterministic controls |
 | **Human Approval Gateway** | `REVIEW`-verdict actions are stored as pending approvals; a human approves or denies them from the dashboard before the real action executes |
 | **Audit Logging** | Every decision — verdict, risk score, reason — is written to PostgreSQL, regardless of outcome |
 
@@ -161,6 +162,7 @@ AGENTGUARD_VERIFICATION_MAX_ATTEMPTS=5
 AGENTGUARD_VERIFICATION_LOCK_MINUTES=15
 AGENTGUARD_AUTH_MAX_ATTEMPTS=5
 AGENTGUARD_AUTH_LOCK_MINUTES=15
+AGENTGUARD_ALERT_WEBHOOK_URL=https://your-alert-receiver.example/agentguard
 ```
 
 Get a free Gemini API key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey).
@@ -310,6 +312,17 @@ REVIEW decisions with risk scores of at least `0.60`. The watchlist ranks
 destinations from flagged transfers as heuristic leads, not confirmed mule
 accounts. Full incident detail, watchlist access, approval actions, and
 benchmark execution require configured approver credentials.
+
+Set `AGENTGUARD_ALERT_WEBHOOK_URL` to forward `BLOCK` and high-risk `REVIEW`
+events to a configured operations receiver. Delivery is best effort and never
+changes a persisted security decision or banking execution outcome.
+
+The Attack Lab can also ask Gemini to generate up to ten structured mock attack
+cases in one request. Generated cases are validated and evaluated only by the
+interceptor; they never reach a banking tool. The optional adaptive model is
+trained only from persisted, resolved approval outcomes and requires both
+approved and rejected examples. It is an advisory risk contribution, while
+RBAC and hard policy controls remain deterministic.
 
 The Attack Lab benchmark runs five fixed attack scenarios and four benign
 controls through the interceptor. It reports caught and missed attacks, false
