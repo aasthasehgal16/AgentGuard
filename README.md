@@ -27,37 +27,39 @@ Our threat model covers five real attack classes:
 
 ## Architecture
 
-```
-USER
-  │
-  ▼
-BANKING AI AGENT (LLM + LangGraph)
-  │
-  ▼
-AGENTGUARD — SECURITY INTERCEPTOR
-  ├── RBAC             (role + session-scope permission checks)
-  ├── POLICY ENGINE     (business rules: limits, patterns, hard blocks)
-  └── ATTACK CLASSIFIER (rule-based + Gemini LLM injection detection)
-  │
-  ▼
-RISK ENGINE (weighted multi-signal scoring + session trajectory analysis)
-  │
-  ▼
-┌─────────┬──────────┬─────────┐
-  ALLOW      REVIEW      BLOCK
-             │
-             ▼
-     HUMAN APPROVAL GATEWAY
-└─────────┴──────────┴─────────┘
-  │
-  ▼
-BANKING TOOL / API
-  │
-  ▼
-AUDIT LOGGING → PostgreSQL
+```mermaid
+flowchart TD
+    U[Authenticated user] --> P[Direct prompt screen]
+    P -->|Instruction override| B1[BLOCK and audit]
+    P -->|Clean request| A[LangGraph banking agent]
+    A --> G[Guarded tool wrapper]
+    G --> I[AgentGuard interceptor]
+
+    I --> R[RBAC and session ownership]
+    I --> PE[Policy engine]
+    I --> AC[Indirect injection classifier\nRules plus Gemini]
+    I --> RE[Risk engine\nTool sensitivity, anomalies, trajectory,\ncross-session correlation, adaptive feedback]
+
+    R --> V{ALLOW / REVIEW / BLOCK}
+    PE --> V
+    AC --> V
+    RE --> V
+
+    V -->|BLOCK| AUDIT[PostgreSQL audit trail\nIncident detail and threat feed]
+    V -->|REVIEW| AP[Expiring human approval\nOptional two-person approval]
+    AP -->|Approved| EX[Idempotent mock banking operation]
+    AP -->|Rejected or expired| AUDIT
+    V -->|ALLOW| EX
+    EX --> AUDIT
+
+    AUDIT --> W[Mule-account watchlist\nand recovery queues]
+    AUDIT --> N[Optional outbound webhook alert]
+    RT[Attack Lab\nFixed and Gemini-generated cases] --> I
+    FB[Resolved approval feedback] --> ML[Persisted logistic-risk model]
+    ML --> RE
 ```
 
-Every tool call passes through four independent checks before it is allowed to execute. A `REVIEW` verdict pauses the action and creates a pending approval record — a human must explicitly approve or deny it before anything runs.
+Every tool call is checked before execution. A `REVIEW` verdict creates a durable approval record, while `BLOCK` decisions and direct-prompt blocks are persisted as security incidents. RBAC and hard policies remain deterministic; the adaptive model is only an additional advisory risk signal.
 
 ---
 
@@ -102,7 +104,8 @@ AgentGuard/
 │   │   ├── banking_agent.py         execute_tool_call(): the single choke point all tool calls pass through
 │   │   ├── tools.py                 Mock banking tool implementations (SQLite-backed)
 │   │   ├── db_setup.py              Seeds/resets the mock banking SQLite database
-│   │   └── attack_generation.py     The 5-attack benchmark suite
+│   │   ├── attack_generation.py     The 5-attack benchmark suite
+│   │   └── red_team.py              Fixed and Gemini-generated attack evaluation
 │   ├── security/
 │   │   ├── schemas.py               Shared data contracts (ToolCall, Decision, Verdict, Role, LayerResult)
 │   │   ├── session_store.py         Persistent session registry (session-scope RBAC checks)
@@ -110,6 +113,8 @@ AgentGuard/
 │   │   ├── policy_engine/policy_engine.py
 │   │   ├── risk_engine/risk_engine.py
 │   │   ├── attack_classifier/classifier.py
+│   │   ├── adaptive_risk.py          Persisted approval-feedback logistic model
+│   │   ├── alerts.py                 Optional outbound webhook notifications
 │   │   └── interceptor/interceptor.py  Chains RBAC → Policy → Classifier → Risk Engine into one Decision
 │   └── api/
 │       └── db.py                    PostgreSQL models + decision/approval persistence functions
@@ -219,7 +224,10 @@ Transfers reject non-positive amounts and atomically debit the sender, credit th
 ```powershell
 $env:PYTHONPATH = "."; python -m pytest test/ -v
 ```
-Covers RBAC, Policy Engine, Risk Engine, and the Attack Classifier — 30 tests.
+Covers RBAC, policies, risk scoring, direct/indirect injection screening,
+red-team validation, adaptive-risk scoring, alerts, and end-to-end attack
+regressions. Latest local run: **53 passed, 1 skipped**; the skipped test is
+the opt-in live Gemini smoke check.
 
 **Run the attack benchmark:**
 ```powershell
@@ -265,7 +273,9 @@ for r in rows:
 
 ## Roadmap
 
-See `docs/DEVLOG.md` for the detailed development history. Future work includes adaptive risk scoring from approval feedback, continuous adversarial red-teaming, and extending AgentGuard to a second agent domain.
+See `docs/DEVLOG.md` for the detailed development history. Future work includes
+collecting larger independently labelled evaluation data, continuous adversarial
+red-teaming, and extending AgentGuard to a second agent domain.
 
 ## Durable audit and approvals
 
