@@ -1,7 +1,7 @@
 # AgentGuard
 
 **A runtime security middleware for autonomous AI agents.**
-Every tool call an AI agent makes is intercepted, scored, and verified before it executes — not just filtered for unsafe text.
+Every tool call an AI agent makes is intercepted, scored, and verified before it executes - not just filtered for unsafe text.
 
 ---
 
@@ -69,7 +69,7 @@ Every tool call is checked before execution. A `REVIEW` verdict creates a durabl
 |---|---|
 | **RBAC** | Role hierarchy, per-tool permissions, session-scoped account ownership, per-call amount limits, structuring (split-transaction) detection, off-hours flagging |
 | **Policy Engine** | Business rules with severity levels and hard-block policies (e.g. destructive actions always require review) |
-| **Attack Classifier** | Two-layer detection — a fast rule-based filter, falling back to a Gemini LLM semantic check for subtle/paraphrased injection attempts |
+| **Attack Classifier** | Two-layer detection - a fast rule-based filter, falling back to a Gemini LLM semantic check for subtle/paraphrased injection attempts |
 | **Risk Engine** | Combines classifier signal, tool/role sensitivity, parameter anomalies, and session trajectory into one weighted risk score |
 | **Adaptive Risk Model** | Optional persisted logistic-regression signal trained from resolved human approvals; advisory only and cannot override deterministic controls |
 | **Human Approval Gateway** | `REVIEW`-verdict actions are stored as pending approvals; a human approves or denies them from the dashboard before the real action executes |
