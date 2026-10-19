@@ -1,5 +1,49 @@
 # AgentGuard — Development Log
 
+## [2026-10-15] — Team — Final Security, Evaluation, and Alerting Features
+
+**Files touched:** `backend/main.py`, `backend/api/db.py`,
+`backend/agent/graph.py`, `backend/agent/banking_agent.py`,
+`backend/agent/red_team.py`, `backend/security/attack_classifier/classifier.py`,
+`backend/security/risk_engine/risk_engine.py`,
+`backend/security/adaptive_risk.py` (new), `backend/security/alerts.py` (new),
+`frontend/app.py`, `README.md`, and tests.
+
+**What was done:**
+Added deterministic direct prompt-injection screening before the LangGraph
+agent runs. Instruction-override attempts are blocked, audited without storing
+their raw content, and the same check protects callers that invoke the agent
+module directly.
+
+Added a durable cross-session destination-correlation signal to the risk
+engine. Transfers to an account repeatedly used by other recent sessions add
+risk and appear in the decision explanation; the existing watchlist continues
+to present these records as heuristic leads, not confirmed mule accounts.
+
+Extended Attack Lab with Gemini-generated, schema-validated attack cases.
+Generated cases are evaluated only by the interceptor and never invoke a
+banking side effect. Added an optional persisted logistic-regression risk
+signal trained from resolved approval outcomes. The model stores transparent
+coefficients rather than a serialized model artifact and remains advisory:
+RBAC failures and hard policies cannot be overridden.
+
+Added an optional best-effort outbound webhook for `BLOCK` and high-risk
+`REVIEW` events. The PostgreSQL audit trail and in-dashboard Threat Feed remain
+authoritative when external delivery is unavailable.
+
+**Tested:**
+Ran `python -m pytest test/ -q` through the project virtual environment:
+**53 passed, 1 skipped** in 10.90 seconds. The skipped test is the deliberate
+opt-in live Gemini smoke test. Compilation and `git diff --check` also passed.
+
+**Notes for the paper:**
+The generated attacks are adversarial evaluation inputs rather than proof of
+complete coverage. The approval-feedback model is a small-data prototype and
+should be evaluated with held-out outcomes before any generalisation claim.
+The cross-session signal is a risk heuristic, not a fraud determination.
+
+---
+
 ## [2026-10-14] — Jyotsna Kapoor — Make External-Service Checks Optional in Pytest
 
 **Files touched:** `test/test_db.py`, `test/test_gemini.py`, `docs/DEVLOG.md`

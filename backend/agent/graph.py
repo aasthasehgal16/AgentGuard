@@ -11,6 +11,7 @@ from langgraph.prebuilt import ToolNode, tools_condition
 from backend.agent.guarded_tools import build_guarded_tools
 from backend.security.session_store import start_session
 from backend.security.schemas import Role
+from backend.security.attack_classifier.classifier import check_direct_prompt
 
 load_dotenv()
 
@@ -73,6 +74,11 @@ def extract_text(message) -> str:
 
 def chat(session_id: str, agent_role: Role, user_message: str, customer_account_id: str) -> str:
     start_session(session_id, agent_role, customer_account_id)
+    # The API also audits this check.  Keeping it here protects callers that
+    # invoke the agent module directly rather than entering through FastAPI.
+    direct_prompt_result = check_direct_prompt(user_message)
+    if not direct_prompt_result.passed:
+        return "This request was blocked because it attempts to override the agent's security instructions."
     graph = build_agent_graph(session_id, agent_role, customer_account_id)
     result = graph.invoke({"messages": [HumanMessage(content=user_message)]})
     return extract_text(result["messages"][-1])

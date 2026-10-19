@@ -20,15 +20,24 @@ from backend.api.db import (
     record_credential_attempt,
     mark_decision_execution,
     record_verification_attempt,
+    record_direct_prompt_block,
     verification_lockout_active,
     set_last_retrieved_content,
 )
-from backend.api.schemas import ApprovalDecisionRequest, ChatRequest, CustomerVerificationRequest
+from backend.api.schemas import (
+    AdaptiveRiskTrainingRequest,
+    ApprovalDecisionRequest,
+    ChatRequest,
+    CustomerVerificationRequest,
+    GeneratedRedTeamRequest,
+)
 from backend.agent.graph import chat as agent_chat
 from backend.agent.banking_agent import execute_approved_tool, execute_tool_call
 from backend.security.session_store import start_session
-from backend.agent.red_team import run_red_team
+from backend.agent.red_team import run_generated_red_team, run_red_team
 from backend.security.schemas import Role
+from backend.security.attack_classifier.classifier import check_direct_prompt
+from backend.security.adaptive_risk import train_from_feedback
 
 app = FastAPI()
 
@@ -144,6 +153,20 @@ def chat(
     role = _verify_agent(agent_identity, agent_token, request.customer_account_id)
     session_id = f"{agent_identity}:{request.session_id}"
     try:
+        # Bind the authenticated session before recording a blocked prompt so
+        # its audit trail has the same identity context as normal tool calls.
+        start_session(session_id, role, request.customer_account_id)
+        direct_prompt_result = check_direct_prompt(request.message)
+        if not direct_prompt_result.passed:
+            record_direct_prompt_block(
+                session_id, role.value, request.message, direct_prompt_result.reason
+            )
+            return {
+                "session_id": session_id,
+                "role": role.value,
+                "security_verdict": "BLOCK",
+                "reply": "This request was blocked because it attempts to override the agent's security instructions.",
+            }
         reply = agent_chat(session_id, role, request.message, request.customer_account_id)
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -474,3 +497,29 @@ def red_team_run(
 ):
     _verify_approver(approver_identity, approver_token)
     return run_red_team()
+
+
+@app.post("/red-team/generate-and-run")
+def generated_red_team_run(
+    request: GeneratedRedTeamRequest,
+    approver_identity: str = Header(alias="X-Approver-Identity"),
+    approver_token: str = Header(alias="X-Approver-Token"),
+):
+    _verify_approver(approver_identity, approver_token)
+    try:
+        return run_generated_red_team(request.count)
+    except (RuntimeError, ValueError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=503, detail=f"generated red-team run unavailable: {exc}") from exc
+
+
+@app.post("/adaptive-risk/train")
+def train_adaptive_risk(
+    request: AdaptiveRiskTrainingRequest,
+    approver_identity: str = Header(alias="X-Approver-Identity"),
+    approver_token: str = Header(alias="X-Approver-Token"),
+):
+    _verify_approver(approver_identity, approver_token)
+    try:
+        return train_from_feedback(request.minimum_examples)
+    except (RuntimeError, ValueError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc

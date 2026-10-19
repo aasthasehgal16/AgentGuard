@@ -48,3 +48,11 @@ class CustomerVerificationRequest(BaseModel):
         if not value.strip():
             raise ValueError("must not be blank")
         return value
+
+
+class GeneratedRedTeamRequest(BaseModel):
+    count: int = Field(default=5, ge=1, le=10)
+
+
+class AdaptiveRiskTrainingRequest(BaseModel):
+    minimum_examples: int = Field(default=10, ge=4, le=1000)

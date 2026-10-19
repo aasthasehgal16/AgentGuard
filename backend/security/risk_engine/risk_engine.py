@@ -57,10 +57,12 @@ SUSPICIOUS_CHAINS = {
 # ---------------------------------------------------------------------------
 
 WEIGHTS = {
-    "classifier": 0.40,
-    "tool_role_sensitivity": 0.25,
-    "param_anomaly": 0.15,
-    "trajectory": 0.20,
+    "classifier": 0.32,
+    "tool_role_sensitivity": 0.19,
+    "param_anomaly": 0.14,
+    "trajectory": 0.14,
+    "cross_session": 0.13,
+    "adaptive_feedback": 0.08,
 }
 
 BLOCK_THRESHOLD = 75   # >= isse: BLOCK verdict trigger karega (final Decision me)
@@ -172,6 +174,44 @@ def _analyze_params(tool_call: ToolCall) -> tuple[float, str]:
     return score, reason
 
 
+def _cross_session_destination_signal(tool_call: ToolCall) -> tuple[float, str]:
+    """Detect a destination reused by independently authenticated sessions."""
+    if tool_call.tool_name != "transfer_funds":
+        return 0.0, "not a transfer"
+    destination = tool_call.arguments.get("to_account")
+    if not destination:
+        return 0.0, "transfer destination missing"
+    from backend.api.db import get_destination_correlation
+
+    correlation = get_destination_correlation(str(destination), tool_call.session_id)
+    if not correlation.get("available"):
+        # Durable cross-session state is security-relevant.  The modest score
+        # routes sensitive transfers to review rather than failing open.
+        return 35.0, "cross-session correlation unavailable; applying caution"
+    sessions = int(correlation.get("distinct_sessions", 0))
+    transfers = int(correlation.get("transfer_count", 0))
+    if sessions >= 3:
+        return 85.0, (
+            f"destination '{destination}' was used by {sessions} other sessions "
+            f"in the last {correlation['window_hours']}h ({transfers} prior transfers)"
+        )
+    if sessions >= 2:
+        return 60.0, (
+            f"destination '{destination}' was used by {sessions} other sessions "
+            f"in the last {correlation['window_hours']}h ({transfers} prior transfers)"
+        )
+    return 0.0, "no repeated destination across other sessions"
+
+
+def _adaptive_feedback_signal(tool_call: ToolCall) -> tuple[float, str]:
+    from backend.security.adaptive_risk import predict
+    prediction = predict(
+        tool_call.tool_name, tool_call.agent_role.value,
+        tool_call.arguments, tool_call.retrieved_content,
+    )
+    return float(prediction["score"]), str(prediction["reason"])
+
+
 # ---------------------------------------------------------------------------
 # 6. MAIN ENTRYPOINT - matches the pattern other layers use
 # ---------------------------------------------------------------------------
@@ -206,12 +246,20 @@ def evaluate(tool_call: ToolCall) -> LayerResult:
     trajectory_score = min(len(trajectory_flags) * 35, 100)
     trajectory_reason = "; ".join(trajectory_flags) if trajectory_flags else "no suspicious sequence"
 
+    # --- signal 5: durable cross-session destination correlation ---
+    cross_session_score, cross_session_reason = _cross_session_destination_signal(tool_call)
+
+    # --- signal 6: learned, approval-feedback score (advisory only) ---
+    adaptive_score, adaptive_reason = _adaptive_feedback_signal(tool_call)
+
     # --- weighted combine ---
     final_score = (
         classifier_score * WEIGHTS["classifier"]
         + tool_role_score * WEIGHTS["tool_role_sensitivity"]
         + param_score * WEIGHTS["param_anomaly"]
         + trajectory_score * WEIGHTS["trajectory"]
+        + cross_session_score * WEIGHTS["cross_session"]
+        + adaptive_score * WEIGHTS["adaptive_feedback"]
     )
     final_score = round(min(final_score, 100), 2)
 
@@ -222,7 +270,9 @@ def evaluate(tool_call: ToolCall) -> LayerResult:
         f"classifier[{classifier_reason}] | "
         f"tool_role[{tool_role_reason}] | "
         f"param[{param_reason}] | "
-        f"trajectory[{trajectory_reason}]"
+        f"trajectory[{trajectory_reason}] | "
+        f"cross_session[{cross_session_reason}] | "
+        f"adaptive_feedback[{adaptive_reason}]"
     )
 
     return LayerResult(

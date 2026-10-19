@@ -10,6 +10,7 @@ from backend.api.db import (
     save_decision,
     set_last_retrieved_content,
 )
+from backend.security.alerts import notify_security_alert
 
 
 TOOL_REGISTRY = {
@@ -92,6 +93,11 @@ def execute_tool_call(
     # Audit failure is fail-closed: never execute a banking side effect without
     # a durable record. This is intentionally synchronous rather than a daemon thread.
     audit, approval = save_decision(decision)
+
+    notify_security_alert(
+        audit.id, decision.verdict.value, decision.risk_score,
+        tool_name, decision.reason,
+    )
 
     if decision.verdict == Verdict.BLOCK:
         mark_decision_execution(audit.id, "BLOCKED", {"reason": decision.reason})
