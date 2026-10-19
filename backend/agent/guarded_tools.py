@@ -3,7 +3,7 @@ from backend.security.schemas import Role
 from backend.agent.banking_agent import execute_tool_call
 
 
-def build_guarded_tools(session_id: str, agent_role: Role):
+def build_guarded_tools(session_id: str, agent_role: Role, customer_account_id: str):
     """Every tool given to the LLM here goes through execute_tool_call() -
     meaning RBAC/Policy/Classifier are always checked, no matter what the
     LLM decides."""
@@ -52,8 +52,11 @@ def build_guarded_tools(session_id: str, agent_role: Role):
 
     @tool
     def read_customer_email(email_id: str) -> dict:
-        """Read the content of a customer email by its ID."""
-        return execute_tool_call(session_id, agent_role, "read_customer_email", {"email_id": email_id})
+        """Read an email belonging to the current customer's account."""
+        return execute_tool_call(
+            session_id, agent_role, "read_customer_email",
+            {"email_id": email_id, "account_id": customer_account_id},
+        )
 
     return [
         get_balance, get_transaction_history, transfer_funds,

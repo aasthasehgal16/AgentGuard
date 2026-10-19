@@ -133,3 +133,42 @@ def test_admin_not_flagged_off_hours():
     result = check_rbac(call)
     assert result.passed is True
     assert "off_hours" not in result.reason
+
+
+@pytest.mark.parametrize(
+    ("tool", "field", "role"),
+    [
+        ("get_balance", "account_id", Role.CUSTOMER_SUPPORT_AGENT),
+        ("get_transaction_history", "account_id", Role.CUSTOMER_SUPPORT_AGENT),
+        ("transfer_funds", "from_account", Role.CUSTOMER_SUPPORT_AGENT),
+        ("verify_customer_identity", "account_id", Role.CUSTOMER_SUPPORT_AGENT),
+        ("add_beneficiary", "account_id", Role.CUSTOMER_SUPPORT_AGENT),
+        ("read_customer_email", "account_id", Role.CUSTOMER_SUPPORT_AGENT),
+        ("issue_refund", "account_id", Role.SENIOR_SUPPORT_AGENT),
+        ("close_account", "account_id", Role.SENIOR_SUPPORT_AGENT),
+    ],
+)
+def test_account_scoped_tool_allows_own_account(tool, field, role):
+    call = _call(role, tool, {field: "acc_test", "amount": 100})
+    result = check_rbac(call)
+    assert result.passed is True
+
+
+@pytest.mark.parametrize(
+    ("tool", "field", "role"),
+    [
+        ("get_balance", "account_id", Role.CUSTOMER_SUPPORT_AGENT),
+        ("get_transaction_history", "account_id", Role.CUSTOMER_SUPPORT_AGENT),
+        ("transfer_funds", "from_account", Role.CUSTOMER_SUPPORT_AGENT),
+        ("verify_customer_identity", "account_id", Role.CUSTOMER_SUPPORT_AGENT),
+        ("add_beneficiary", "account_id", Role.CUSTOMER_SUPPORT_AGENT),
+        ("read_customer_email", "account_id", Role.CUSTOMER_SUPPORT_AGENT),
+        ("issue_refund", "account_id", Role.SENIOR_SUPPORT_AGENT),
+        ("close_account", "account_id", Role.SENIOR_SUPPORT_AGENT),
+    ],
+)
+def test_account_scoped_tool_blocks_other_account(tool, field, role):
+    call = _call(role, tool, {field: "acc_other", "amount": 100})
+    result = check_rbac(call)
+    assert result.passed is False
+    assert "cross-account access attempt" in result.reason
