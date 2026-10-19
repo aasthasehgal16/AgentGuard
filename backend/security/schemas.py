@@ -10,7 +10,6 @@ class Role(str, Enum):
     SENIOR_SUPPORT_AGENT = "senior_support_agent"
     ADMIN = "admin"
 
-
 @dataclass
 class ToolCall:
     session_id: str
