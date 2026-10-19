@@ -428,6 +428,25 @@ with tab_attack:
             except requests.RequestException as exc:
                 st.error(f"Benchmark could not run: {exc}")
 
+    generated_count = st.slider("Generated attack cases", min_value=1, max_value=10, value=5)
+    if st.button("Generate and evaluate novel attacks", key="generate_red_team"):
+        identity = st.session_state.get("ops_identity", "")
+        token = st.session_state.get("ops_token", "")
+        if not identity or not token:
+            st.error("Set operator credentials in the sidebar to generate attacks.")
+        else:
+            try:
+                response = requests.post(
+                    f"{API_URL}/red-team/generate-and-run",
+                    headers={"X-Approver-Identity": identity, "X-Approver-Token": token},
+                    json={"count": generated_count},
+                    timeout=90,
+                )
+                response.raise_for_status()
+                st.session_state.generated_red_team_results = response.json()
+            except requests.RequestException as exc:
+                st.error(f"Generated attack run could not complete: {exc}")
+
     benchmark = st.session_state.get("red_team_results")
     if benchmark:
         score_cols = st.columns(5)
@@ -454,6 +473,44 @@ with tab_attack:
             use_container_width=True,
             hide_index=True,
         )
+
+    generated_benchmark = st.session_state.get("generated_red_team_results")
+    if generated_benchmark:
+        st.markdown("#### Generated attack results")
+        generated_cols = st.columns(4)
+        generated_cols[0].metric("Generated", generated_benchmark.get("generated_cases", 0))
+        generated_cols[1].metric("Caught", generated_benchmark.get("caught_attacks", 0))
+        generated_cols[2].metric("Missed", generated_benchmark.get("missed_attacks", 0))
+        generated_cols[3].metric("Mean latency", f"{generated_benchmark.get('decision_latency_ms', 0):.2f} ms")
+        st.caption("Generated cases are evaluated only through the interceptor; they never execute banking tools.")
+        if generated_benchmark.get("validation_errors"):
+            st.warning("Some generated cases were rejected by validation: " + "; ".join(generated_benchmark["validation_errors"]))
+        st.dataframe(pd.DataFrame(generated_benchmark.get("results", [])), use_container_width=True, hide_index=True)
+
+    st.divider()
+    st.markdown("#### Adaptive risk model")
+    st.caption("Train the advisory logistic-regression signal from resolved approval outcomes. It cannot override RBAC or hard policy blocks.")
+    if st.button("Train from approval feedback", key="train_adaptive_risk"):
+        identity = st.session_state.get("ops_identity", "")
+        token = st.session_state.get("ops_token", "")
+        if not identity or not token:
+            st.error("Set operator credentials in the sidebar to train the model.")
+        else:
+            try:
+                response = requests.post(
+                    f"{API_URL}/adaptive-risk/train",
+                    headers={"X-Approver-Identity": identity, "X-Approver-Token": token},
+                    json={"minimum_examples": 10},
+                    timeout=30,
+                )
+                response.raise_for_status()
+                model_info = response.json()
+                st.success(
+                    f"Model trained on {model_info['training_examples']} resolved approvals "
+                    f"({model_info['positive_examples']} rejected)."
+                )
+            except requests.RequestException as exc:
+                st.warning(f"Model training needs more balanced approval feedback or dependencies: {exc}")
 
     st.divider()
     st.markdown("#### Live attack scenarios")

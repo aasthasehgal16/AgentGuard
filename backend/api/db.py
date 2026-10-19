@@ -119,6 +119,14 @@ class SessionToolCall(Base):
     called_at = Column(DateTime(timezone=True), nullable=False)
 
 
+class AdaptiveRiskModel(Base):
+    __tablename__ = "adaptive_risk_models"
+
+    id = Column(Integer, primary_key=True)
+    payload = Column(JSON, nullable=False)
+    trained_at = Column(DateTime(timezone=True), nullable=False)
+
+
 def init_db() -> None:
     """Create tables and add new audit fields to pre-existing PostgreSQL DBs."""
     global _initialized
@@ -324,6 +332,145 @@ def get_mule_watchlist(limit: int = 100):
             item["watch_score"] = round(min(100.0, item["max_risk_score"] * 70 + repeat_signal), 1)
             watchlist.append(item)
         return sorted(watchlist, key=lambda item: (item["watch_score"], item["flagged_transfer_count"]), reverse=True)[:limit]
+    finally:
+        db.close()
+
+
+def get_resolved_approval_training_rows() -> list[dict[str, Any]]:
+    """Return resolved human outcomes: reject=1, successfully executed=0."""
+    _ensure_db()
+    db: Session = SessionLocal()
+    try:
+        rows = (
+            db.query(ApprovalRequest, DecisionLog)
+            .join(DecisionLog, ApprovalRequest.decision_id == DecisionLog.id)
+            .filter(ApprovalRequest.status.in_(["REJECTED", "EXECUTED"]))
+            .all()
+        )
+        return [
+            {
+                "tool_name": decision.tool_name,
+                "agent_role": decision.agent_role,
+                "arguments": decision.arguments or {},
+                "retrieved_content": decision.retrieved_content,
+                "label": 1 if approval.status == "REJECTED" else 0,
+            }
+            for approval, decision in rows
+        ]
+    finally:
+        db.close()
+
+
+def save_adaptive_risk_model(payload: dict[str, Any]) -> None:
+    _ensure_db()
+    db: Session = SessionLocal()
+    try:
+        db.query(AdaptiveRiskModel).delete()
+        db.add(AdaptiveRiskModel(payload=payload, trained_at=_utcnow()))
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+def get_adaptive_risk_model() -> dict[str, Any] | None:
+    _ensure_db()
+    db: Session = SessionLocal()
+    try:
+        row = db.query(AdaptiveRiskModel).order_by(AdaptiveRiskModel.id.desc()).first()
+        return dict(row.payload) if row and isinstance(row.payload, dict) else None
+    finally:
+        db.close()
+
+
+def get_destination_correlation(
+    destination_account: str | None,
+    current_session_id: str,
+    window_hours: int = 24,
+) -> dict[str, Any]:
+    """Return prior, cross-session transfer activity for a destination.
+
+    This is a risk signal, not a mule-account determination.  Only prior
+    records are queried, so the current tool call cannot inflate its own
+    score.  A database failure is surfaced to the caller as unavailable; the
+    risk engine then adds a cautious signal rather than silently assuming no
+    history exists.
+    """
+    if not destination_account:
+        return {"available": True, "distinct_sessions": 0, "transfer_count": 0}
+    _ensure_db()
+    db: Session = SessionLocal()
+    try:
+        since = _utcnow() - timedelta(hours=max(1, min(window_hours, 24 * 30)))
+        rows = (
+            db.query(DecisionLog.session_id, DecisionLog.arguments)
+            .filter(
+                DecisionLog.tool_name == "transfer_funds",
+                DecisionLog.session_id != current_session_id,
+                DecisionLog.timestamp >= since,
+            )
+            .order_by(DecisionLog.timestamp.desc())
+            .limit(2000)
+            .all()
+        )
+        sessions: set[str] = set()
+        transfer_count = 0
+        # JSON comparison is kept in Python for PostgreSQL and SQLite
+        # compatibility used by the local demo.  Fetching the bounded window
+        # once avoids an N+1 query as the audit history grows.
+        for session_id, arguments in rows:
+            if (arguments or {}).get("to_account") == destination_account:
+                sessions.add(session_id)
+                transfer_count += 1
+        return {
+            "available": True,
+            "distinct_sessions": len(sessions),
+            "transfer_count": transfer_count,
+            "window_hours": max(1, min(window_hours, 24 * 30)),
+        }
+    except Exception:
+        return {"available": False, "distinct_sessions": 0, "transfer_count": 0}
+    finally:
+        db.close()
+
+
+def record_direct_prompt_block(session_id: str, agent_role: str, content: str, reason: str) -> DecisionLog:
+    """Persist a blocked direct-prompt attempt without retaining its raw text."""
+    _ensure_db()
+    db: Session = SessionLocal()
+    try:
+        now = _utcnow()
+        entry = DecisionLog(
+            session_id=session_id,
+            tool_name="direct_prompt_input",
+            agent_role=agent_role,
+            arguments={"content_length": len(content)},
+            verdict="BLOCK",
+            risk_score=0.9,
+            reason=reason,
+            explanation=(
+                "Blocked before the language model was invoked because the user message "
+                f"attempted to override agent instructions. {reason}"
+            ),
+            layer_results=[{
+                "layer_name": "direct_prompt_screen",
+                "passed": False,
+                "risk_contribution": 0.9,
+                "reason": reason,
+            }],
+            timestamp=now,
+            execution_status="BLOCKED",
+            execution_result={"reason": reason},
+        )
+        db.add(entry)
+        db.commit()
+        db.refresh(entry)
+        return entry
+    except Exception:
+        db.rollback()
+        raise
     finally:
         db.close()
 
