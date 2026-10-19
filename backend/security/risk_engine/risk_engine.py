@@ -83,11 +83,6 @@ ATTACK_SEVERITY = {
     "unknown": 50,
 }
 
-def _get_classifier_signal(tool_call: ToolCall) -> tuple[float, str]:
-    result = check_injection(tool_call)
-    score = result.risk_contribution * 100
-    reason = f"attack_classifier: {result.reason}"
-    return score, reason
 # ---------------------------------------------------------------------------
 # 4. TRAJECTORY / CROSS-TOOL DETECTION (uses tool_call.prior_calls)
 # ---------------------------------------------------------------------------
@@ -228,7 +223,9 @@ def evaluate(tool_call: ToolCall) -> LayerResult:
     return hua `LayerResult` final `Decision` banane me use hoga.
     """
     # --- signal 1: classifier ---
-    classifier_score, classifier_reason = _get_classifier_signal(tool_call)
+    classifier_result = check_injection(tool_call)
+    classifier_score = classifier_result.risk_contribution * 100
+    classifier_reason = f"attack_classifier: {classifier_result.reason}"
 
     # --- signal 2: tool sensitivity x role multiplier ---
     base_sensitivity = TOOL_SENSITIVITY.get(
@@ -283,6 +280,7 @@ def evaluate(tool_call: ToolCall) -> LayerResult:
         passed=passed,
         risk_contribution=final_score,
         reason=reason,
+        error=classifier_result.error,
     )
 
 

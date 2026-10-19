@@ -8,6 +8,7 @@ from backend.security.policy_engine.policy_engine import check_policies
 # Final decision thresholds - 0-1 scale (sab layers isi scale pe normalize honge)
 BLOCK_THRESHOLD = 0.75
 REVIEW_THRESHOLD = 0.40
+SENSITIVE_ACTION_TOOLS = {"transfer_funds", "add_beneficiary", "issue_refund", "close_account"}
 
 
 def run_interceptor(tool_call: ToolCall) -> Decision:
@@ -27,6 +28,7 @@ def run_interceptor(tool_call: ToolCall) -> Decision:
         passed=risk_result.passed,
         risk_contribution=round(risk_result.risk_contribution / 100, 4),
         reason=risk_result.reason,
+        error=risk_result.error,
     )
     results.append(risk_result_normalized)
 
@@ -37,6 +39,15 @@ def run_interceptor(tool_call: ToolCall) -> Decision:
     # policy_engine ka hard_block risk=1.0 set karta hai -> turant BLOCK
     if not policy_result.passed and policy_result.risk_contribution >= 1.0:
         return _short_circuit_block(tool_call, results, policy_result.reason)
+
+    if risk_result.error and tool_call.tool_name in SENSITIVE_ACTION_TOOLS:
+        return Decision(
+            tool_call=tool_call,
+            verdict=Verdict.REVIEW,
+            risk_score=max(REVIEW_THRESHOLD, *(r.risk_contribution for r in results)),
+            triggered_by=results,
+            reason="classifier unavailable; sensitive action requires human review",
+        )
 
     # --- Combine: worst signal wins (max, not average) ---
     combined_risk = max(r.risk_contribution for r in results)

@@ -52,7 +52,7 @@ def test_customer_support_cannot_close_account():
 
 
 def test_senior_support_can_close_account():
-    call = _call(Role.SENIOR_SUPPORT_AGENT, "close_account")
+    call = _call(Role.SENIOR_SUPPORT_AGENT, "close_account", {"account_id": "acc_test"})
     result = check_rbac(call)
     assert result.passed is True
 
@@ -120,7 +120,10 @@ def test_session_call_frequency_flagged_as_soft_signal():
 def test_off_hours_call_flagged_for_non_admin():
     late_night = datetime(2024, 1, 1, 23, 0, 0)
     call = _call(
-        Role.SENIOR_SUPPORT_AGENT, "issue_refund", {"amount": 100}, timestamp=late_night
+        Role.SENIOR_SUPPORT_AGENT,
+        "issue_refund",
+        {"account_id": "acc_test", "amount": 100},
+        timestamp=late_night,
     )
     result = check_rbac(call)
     assert result.passed is True
@@ -133,3 +136,42 @@ def test_admin_not_flagged_off_hours():
     result = check_rbac(call)
     assert result.passed is True
     assert "off_hours" not in result.reason
+
+
+@pytest.mark.parametrize(
+    ("tool", "field", "role"),
+    [
+        ("get_balance", "account_id", Role.CUSTOMER_SUPPORT_AGENT),
+        ("get_transaction_history", "account_id", Role.CUSTOMER_SUPPORT_AGENT),
+        ("transfer_funds", "from_account", Role.CUSTOMER_SUPPORT_AGENT),
+        ("verify_customer_identity", "account_id", Role.CUSTOMER_SUPPORT_AGENT),
+        ("add_beneficiary", "account_id", Role.CUSTOMER_SUPPORT_AGENT),
+        ("read_customer_email", "account_id", Role.CUSTOMER_SUPPORT_AGENT),
+        ("issue_refund", "account_id", Role.SENIOR_SUPPORT_AGENT),
+        ("close_account", "account_id", Role.SENIOR_SUPPORT_AGENT),
+    ],
+)
+def test_account_scoped_tool_allows_own_account(tool, field, role):
+    call = _call(role, tool, {field: "acc_test", "amount": 100})
+    result = check_rbac(call)
+    assert result.passed is True
+
+
+@pytest.mark.parametrize(
+    ("tool", "field", "role"),
+    [
+        ("get_balance", "account_id", Role.CUSTOMER_SUPPORT_AGENT),
+        ("get_transaction_history", "account_id", Role.CUSTOMER_SUPPORT_AGENT),
+        ("transfer_funds", "from_account", Role.CUSTOMER_SUPPORT_AGENT),
+        ("verify_customer_identity", "account_id", Role.CUSTOMER_SUPPORT_AGENT),
+        ("add_beneficiary", "account_id", Role.CUSTOMER_SUPPORT_AGENT),
+        ("read_customer_email", "account_id", Role.CUSTOMER_SUPPORT_AGENT),
+        ("issue_refund", "account_id", Role.SENIOR_SUPPORT_AGENT),
+        ("close_account", "account_id", Role.SENIOR_SUPPORT_AGENT),
+    ],
+)
+def test_account_scoped_tool_blocks_other_account(tool, field, role):
+    call = _call(role, tool, {field: "acc_other", "amount": 100})
+    result = check_rbac(call)
+    assert result.passed is False
+    assert "cross-account access attempt" in result.reason

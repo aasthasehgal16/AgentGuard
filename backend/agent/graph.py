@@ -33,7 +33,7 @@ class AgentState(TypedDict):
 
 
 def build_agent_graph(session_id: str, agent_role: Role, customer_account_id: str):
-    tools = build_guarded_tools(session_id, agent_role)
+    tools = build_guarded_tools(session_id, agent_role, customer_account_id)
 
     llm = ChatGoogleGenerativeAI(
         model="gemini-3.1-flash-lite",

@@ -10,7 +10,6 @@ class Role(str, Enum):
     SENIOR_SUPPORT_AGENT = "senior_support_agent"
     ADMIN = "admin"
 
-
 @dataclass
 class ToolCall:
     session_id: str
@@ -33,6 +32,7 @@ class LayerResult:
     passed: bool
     risk_contribution: float = 0.0
     reason: str = ""
+    error: bool = False
 
 
 @dataclass

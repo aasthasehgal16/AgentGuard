@@ -3,6 +3,10 @@
 **A runtime security middleware for autonomous AI agents.**
 Every tool call an AI agent makes is intercepted, scored, and verified before it executes - not just filtered for unsafe text.
 
+> **Project scope:** AgentGuard is a college/demo security prototype. Its banking tools use local mock SQLite data; it is not a production payment service or an independently validated security product. Do not connect it to real customer accounts or funds without completing the security, identity, infrastructure, and operational work described in the roadmap.
+
+The demo email records are account-scoped. After upgrading an existing local `banking.db`, rerun the database setup command below so the seeded email rows receive account ownership; legacy unowned emails are denied by default.
+
 ---
 
 ## The Problem
@@ -224,10 +228,12 @@ Transfers reject non-positive amounts and atomically debit the sender, credit th
 ```powershell
 $env:PYTHONPATH = "."; python -m pytest test/ -v
 ```
-Covers RBAC, policies, risk scoring, direct/indirect injection screening,
-red-team validation, adaptive-risk scoring, alerts, and end-to-end attack
-regressions. Latest local run: **53 passed, 1 skipped**; the skipped test is
-the opt-in live Gemini smoke check.
+Covers RBAC and account ownership, policies, risk scoring and classifier
+failures, direct/indirect injection screening, API input validation, approval
+transitions, guarded-tool input limits, red-team validation, adaptive-risk
+scoring, alerts, and end-to-end attack regressions. Latest local run:
+**91 passed, 1 skipped**; the skipped test is the opt-in live Gemini smoke
+check.
 
 **Run the attack benchmark:**
 ```powershell

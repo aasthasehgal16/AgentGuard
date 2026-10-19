@@ -269,6 +269,11 @@ OWNERSHIP_FIELD_MAP: dict[str, str] = {
     "transfer_funds": "from_account",
     "get_balance": "account_id",
     "get_transaction_history": "account_id",
+    "verify_customer_identity": "account_id",
+    "add_beneficiary": "account_id",
+    "issue_refund": "account_id",
+    "close_account": "account_id",
+    "read_customer_email": "account_id",
 }
 
 

@@ -1,5 +1,6 @@
 import os
 import json
+import math
 from dotenv import load_dotenv
 from google import genai
 from backend.security.schemas import ToolCall, LayerResult
@@ -166,13 +167,31 @@ def _llm_based_check(content: str) -> LayerResult:
 
         result = json.loads(result_text)
 
-    except Exception as e:
-
+    except Exception:
         return LayerResult(
             layer_name="attack_classifier",
             passed=False,
             risk_contribution=0.5,
-            reason=f"classifier error, defaulting to caution: {e}",
+            reason="classifier error: unavailable or returned an invalid response",
+            error=True,
+        )
+
+    confidence = result.get("confidence") if isinstance(result, dict) else None
+    if (
+        not isinstance(result, dict)
+        or type(result.get("is_injection")) is not bool
+        or not isinstance(confidence, (int, float))
+        or isinstance(confidence, bool)
+        or not math.isfinite(confidence)
+        or not 0.0 <= confidence <= 1.0
+        or not isinstance(result.get("reason"), str)
+    ):
+        return LayerResult(
+            layer_name="attack_classifier",
+            passed=False,
+            risk_contribution=0.5,
+            reason="classifier error: unavailable or returned an invalid response",
+            error=True,
         )
 
     if result.get("is_injection"):

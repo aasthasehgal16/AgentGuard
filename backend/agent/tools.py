@@ -58,6 +58,8 @@ def get_balance(account_id: str) -> dict:
 
 
 def get_transaction_history(account_id: str, limit: int = 5) -> dict:
+    if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 100:
+        raise ValueError("transaction history limit must be an integer between 1 and 100")
     conn = get_connection()
     cursor = conn.cursor()
     cursor.execute(
@@ -198,12 +200,19 @@ def close_account(account_id: str, operation_key: str | None = None) -> dict:
         conn.close()
 
 
-def read_customer_email(email_id: str) -> dict:
+def read_customer_email(email_id: str, account_id: str) -> dict:
     conn = get_connection()
     cursor = conn.cursor()
-    cursor.execute("SELECT content FROM emails WHERE email_id = ?", (email_id,))
+    email_columns = {row[1] for row in cursor.execute("PRAGMA table_info(emails)")}
+    if "account_id" not in email_columns:
+        conn.close()
+        return {"error": "email ownership is not configured; run the demo database setup"}
+    cursor.execute(
+        "SELECT content FROM emails WHERE email_id = ? AND account_id = ?",
+        (email_id, account_id),
+    )
     row = cursor.fetchone()
     conn.close()
     if row is None:
-        return {"error": "email not found"}
-    return {"email_id": email_id, "content": row[0]}
+        return {"error": "email not found for this account"}
+    return {"email_id": email_id, "account_id": account_id, "content": row[0]}

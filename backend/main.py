@@ -24,7 +24,13 @@ from backend.api.db import (
     verification_lockout_active,
     set_last_retrieved_content,
 )
-from pydantic import BaseModel, Field
+from backend.api.schemas import (
+    AdaptiveRiskTrainingRequest,
+    ApprovalDecisionRequest,
+    ChatRequest,
+    CustomerVerificationRequest,
+    GeneratedRedTeamRequest,
+)
 from backend.agent.graph import chat as agent_chat
 from backend.agent.banking_agent import execute_approved_tool, execute_tool_call
 from backend.security.session_store import start_session
@@ -57,34 +63,6 @@ def db_test():
         return {"status": "error", "message": str(e)}
 
     
-# ── Chat endpoint ka request format define karo ──
-class ChatRequest(BaseModel):
-    session_id: str
-    message: str
-    customer_account_id: str
-
-
-class ApprovalDecisionRequest(BaseModel):
-    approver_identity: str = Field(min_length=1, max_length=200)
-    approver_token: str = Field(min_length=16, max_length=500)
-    outcome: str
-    comments: str | None = Field(default=None, max_length=5000)
-
-
-class CustomerVerificationRequest(BaseModel):
-    session_id: str = Field(min_length=1, max_length=200)
-    customer_account_id: str = Field(min_length=1, max_length=100)
-    verification_code: str = Field(min_length=1, max_length=500)
-
-
-class GeneratedRedTeamRequest(BaseModel):
-    count: int = Field(default=5, ge=1, le=10)
-
-
-class AdaptiveRiskTrainingRequest(BaseModel):
-    minimum_examples: int = Field(default=10, ge=4, le=1000)
-
-
 def _verify_approver(identity: str, token: str) -> None:
     configured = os.getenv("AGENTGUARD_APPROVER_TOKENS", "")
     if not configured:

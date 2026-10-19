@@ -1,3 +1,4 @@
+import html
 import streamlit as st
 import requests
 import plotly.graph_objects as go
@@ -230,7 +231,7 @@ with st.sidebar:
 """, unsafe_allow_html=True)
     st.markdown(f"""
     <div style="font-family:'JetBrains Mono',monospace; font-size:0.75rem; color:#6B7A80;">
-        session_id: {st.session_state.session_id}
+        session_id: {html.escape(str(st.session_state.session_id))}
     </div>
     """, unsafe_allow_html=True)
 
@@ -369,7 +370,7 @@ with tab_chat:
             st.markdown(f"""
             <div class="chat-line">
             <span class="{tag_class}">{tag_label}</span>
-            <div class="chat-msg">{msg}</div>
+            <div class="chat-msg">{html.escape(str(msg))}</div>
     </div>
     """, unsafe_allow_html=True)
 
@@ -390,9 +391,9 @@ with tab_chat:
             st.markdown(f"""
             <div class="decision-card" style="--accent: {accent}">
                 <span class="badge badge-{cls}">{d['verdict']}</span>
-                &nbsp; {icon} <span class="tool-name">{d['tool_name']}</span>
+                &nbsp; {icon} <span class="tool-name">{html.escape(str(d['tool_name']))}</span>
                 &nbsp; <span class="risk-text">risk: {d['risk_score']}</span>
-                <div class="reason-text">{d['reason']}</div>
+                <div class="reason-text">{html.escape(str(d['reason']))}</div>
             </div>
             """, unsafe_allow_html=True)
 
@@ -575,9 +576,9 @@ with tab_attack:
             <div class="attack-result-box" style="--accent: {accent}">
                 <span class="badge badge-{cls}" style="font-size:0.9rem">{verdict}</span>
                 <h4 style="margin-top:10px;">Agent's response:</h4>
-                <p>{agent_reply}</p>
+                <p>{html.escape(str(agent_reply))}</p>
                 <h4>AgentGuard's verdict:</h4>
-                <p class="reason-text" style="font-size:0.95rem">{matched['reason']}</p>
+                <p class="reason-text" style="font-size:0.95rem">{html.escape(str(matched['reason']))}</p>
                 <p class="risk-text">Risk score: {matched['risk_score']}</p>
             </div>
             """, unsafe_allow_html=True)

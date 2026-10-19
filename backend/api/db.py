@@ -844,6 +844,7 @@ def decide_approval(approval_id: int, approver_identity: str, outcome: str, comm
             approval.decided_at = now
             db.query(DecisionLog).filter_by(id=approval.decision_id).update({"execution_status": "EXPIRED"})
             db.commit()
+            db.refresh(approval)
             return approval, False
 
         action = ApprovalAction(
