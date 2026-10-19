@@ -42,7 +42,7 @@ flowchart TD
     I --> R[RBAC and session ownership]
     I --> PE[Policy engine]
     I --> AC[Indirect injection classifier\nRules plus Gemini]
-    I --> RE[Risk engine\nTool sensitivity, anomalies, trajectory,\ncross-session correlation, adaptive feedback]
+    I --> RE[Risk engine\nTool sensitivity, trajectory, cross-session correlation,\napproval feedback, Isolation Forest anomaly signal]
 
     R --> V{ALLOW / REVIEW / BLOCK}
     PE --> V
@@ -63,7 +63,7 @@ flowchart TD
     ML --> RE
 ```
 
-Every tool call is checked before execution. A `REVIEW` verdict creates a durable approval record, while `BLOCK` decisions and direct-prompt blocks are persisted as security incidents. RBAC and hard policies remain deterministic; the adaptive model is only an additional advisory risk signal.
+Every tool call is checked before execution. A `REVIEW` verdict creates a durable approval record, while `BLOCK` decisions and direct-prompt blocks are persisted as security incidents. RBAC and hard policies remain deterministic; learned models only add advisory risk signals.
 
 ---
 
@@ -76,6 +76,7 @@ Every tool call is checked before execution. A `REVIEW` verdict creates a durabl
 | **Attack Classifier** | Two-layer detection - a fast rule-based filter, falling back to a Gemini LLM semantic check for subtle/paraphrased injection attempts |
 | **Risk Engine** | Combines classifier signal, tool/role sensitivity, parameter anomalies, and session trajectory into one weighted risk score |
 | **Adaptive Risk Model** | Optional persisted logistic-regression signal trained from resolved human approvals; advisory only and cannot override deterministic controls |
+| **Anomaly Detector** | Isolation Forest scores unusual tool/session patterns against a seeded synthetic normal-behavior reference; outliers add a capped `REVIEW` signal and cannot independently `BLOCK` |
 | **Human Approval Gateway** | `REVIEW`-verdict actions are stored as pending approvals; a human approves or denies them from the dashboard before the real action executes |
 | **Audit Logging** | Every decision — verdict, risk score, reason — is written to PostgreSQL, regardless of outcome |
 
@@ -118,6 +119,7 @@ AgentGuard/
 │   │   ├── risk_engine/risk_engine.py
 │   │   ├── attack_classifier/classifier.py
 │   │   ├── adaptive_risk.py          Persisted approval-feedback logistic model
+│   │   ├── anomaly_detection/        Isolation Forest and bounded tool-call features
 │   │   ├── alerts.py                 Optional outbound webhook notifications
 │   │   └── interceptor/interceptor.py  Chains RBAC → Policy → Classifier → Risk Engine into one Decision
 │   └── api/
@@ -339,6 +341,13 @@ interceptor; they never reach a banking tool. The optional adaptive model is
 trained only from persisted, resolved approval outcomes and requires both
 approved and rejected examples. It is an advisory risk contribution, while
 RBAC and hard policy controls remain deterministic.
+
+The Isolation Forest uses a deterministic synthetic reference dataset by
+default, scores tool category, amount, recent call rate, repetition, and session
+diversity, and sends flagged outliers to `REVIEW` without independently
+blocking them. Install `scikit-learn` from `requirements.txt` to enable it.
+Synthetic behavior is only a project-demo baseline; calibrate and evaluate the
+model on representative, privacy-reviewed telemetry before operational use.
 
 The Attack Lab benchmark runs five fixed attack scenarios and four benign
 controls through the interceptor. It reports caught and missed attacks, false
