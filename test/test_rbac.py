@@ -52,7 +52,7 @@ def test_customer_support_cannot_close_account():
 
 
 def test_senior_support_can_close_account():
-    call = _call(Role.SENIOR_SUPPORT_AGENT, "close_account")
+    call = _call(Role.SENIOR_SUPPORT_AGENT, "close_account", {"account_id": "acc_test"})
     result = check_rbac(call)
     assert result.passed is True
 
@@ -120,7 +120,10 @@ def test_session_call_frequency_flagged_as_soft_signal():
 def test_off_hours_call_flagged_for_non_admin():
     late_night = datetime(2024, 1, 1, 23, 0, 0)
     call = _call(
-        Role.SENIOR_SUPPORT_AGENT, "issue_refund", {"amount": 100}, timestamp=late_night
+        Role.SENIOR_SUPPORT_AGENT,
+        "issue_refund",
+        {"account_id": "acc_test", "amount": 100},
+        timestamp=late_night,
     )
     result = check_rbac(call)
     assert result.passed is True
