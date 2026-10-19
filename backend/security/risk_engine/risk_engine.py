@@ -212,6 +212,16 @@ def _adaptive_feedback_signal(tool_call: ToolCall) -> tuple[float, str]:
     return float(prediction["score"]), str(prediction["reason"])
 
 
+def _anomaly_signal(tool_call: ToolCall) -> tuple[float, str]:
+    from backend.security.anomaly_detection.isolation_forest import (
+        MAX_REVIEW_SCORE,
+        predict,
+    )
+
+    prediction = predict(tool_call)
+    return float(prediction["score"]), str(prediction["reason"])
+
+
 # ---------------------------------------------------------------------------
 # 6. MAIN ENTRYPOINT - matches the pattern other layers use
 # ---------------------------------------------------------------------------
@@ -252,8 +262,11 @@ def evaluate(tool_call: ToolCall) -> LayerResult:
     # --- signal 6: learned, approval-feedback score (advisory only) ---
     adaptive_score, adaptive_reason = _adaptive_feedback_signal(tool_call)
 
+    # --- signal 7: unsupervised anomaly detection (advisory; REVIEW only) ---
+    anomaly_score, anomaly_reason = _anomaly_signal(tool_call)
+
     # --- weighted combine ---
-    final_score = (
+    weighted_score = (
         classifier_score * WEIGHTS["classifier"]
         + tool_role_score * WEIGHTS["tool_role_sensitivity"]
         + param_score * WEIGHTS["param_anomaly"]
@@ -261,6 +274,11 @@ def evaluate(tool_call: ToolCall) -> LayerResult:
         + cross_session_score * WEIGHTS["cross_session"]
         + adaptive_score * WEIGHTS["adaptive_feedback"]
     )
+    # Preserve existing score behavior for ordinary calls while ensuring a
+    # model-flagged outlier reaches REVIEW. Isolation Forest scores are capped
+    # below BLOCK_THRESHOLD, so RBAC/policy/classifier gates retain block authority.
+    anomaly_adjusted_score = min(anomaly_score + weighted_score * 0.10, MAX_REVIEW_SCORE)
+    final_score = max(weighted_score, anomaly_adjusted_score)
     final_score = round(min(final_score, 100), 2)
 
     passed = final_score < BLOCK_THRESHOLD
@@ -272,7 +290,8 @@ def evaluate(tool_call: ToolCall) -> LayerResult:
         f"param[{param_reason}] | "
         f"trajectory[{trajectory_reason}] | "
         f"cross_session[{cross_session_reason}] | "
-        f"adaptive_feedback[{adaptive_reason}]"
+        f"adaptive_feedback[{adaptive_reason}] | "
+        f"anomaly_detection[{anomaly_reason}]"
     )
 
     return LayerResult(
