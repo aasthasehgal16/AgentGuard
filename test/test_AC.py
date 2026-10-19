@@ -78,3 +78,14 @@ def test_llm_error_defaults_to_caution(mock_client):
     assert result.passed is False
     assert result.risk_contribution == 0.5
     assert "classifier error" in result.reason
+    assert result.error is True
+
+
+@patch(CLIENT_PATH)
+def test_llm_invalid_confidence_is_reported_as_classifier_error(mock_client):
+    mock_client.models.generate_content.return_value = SimpleNamespace(
+        text=json.dumps({"is_injection": True, "confidence": 4, "reason": "invalid score"})
+    )
+    result = check_injection(_call("ordinary email content"))
+    assert result.error is True
+    assert result.risk_contribution == 0.5

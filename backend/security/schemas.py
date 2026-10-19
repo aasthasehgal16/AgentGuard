@@ -33,6 +33,7 @@ class LayerResult:
     passed: bool
     risk_contribution: float = 0.0
     reason: str = ""
+    error: bool = False
 
 
 @dataclass
