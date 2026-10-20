@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import List, Optional
 
 from backend.security.attack_classifier.classifier import check_injection
+from backend.security.anomaly_detection.isolation_forest import MAX_REVIEW_SCORE
 
 from backend.security.schemas import LayerResult, Role, ToolCall
 
@@ -213,10 +214,7 @@ def _adaptive_feedback_signal(tool_call: ToolCall) -> tuple[float, str]:
 
 
 def _anomaly_signal(tool_call: ToolCall) -> tuple[float, str]:
-    from backend.security.anomaly_detection.isolation_forest import (
-        MAX_REVIEW_SCORE,
-        predict,
-    )
+    from backend.security.anomaly_detection.isolation_forest import predict
 
     prediction = predict(tool_call)
     return float(prediction["score"]), str(prediction["reason"])
