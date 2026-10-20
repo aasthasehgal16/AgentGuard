@@ -234,9 +234,7 @@ Covers RBAC and account ownership, policies, risk scoring and classifier
 failures, direct/indirect injection screening, API input validation, approval
 transitions, guarded-tool input limits, red-team validation, adaptive-risk
 scoring, alerts, and end-to-end attack regressions. Latest local run:
-**91 passed, 1 skipped**; the skipped test is the opt-in live Gemini smoke
-check.
-
+**92 passed**.
 **Run the attack benchmark:**
 ```powershell
 $env:PYTHONPATH = "."; python test/evaluation/run_benchmark.py
