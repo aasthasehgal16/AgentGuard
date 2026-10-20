@@ -5,7 +5,7 @@
 
 | Result | Count |
 |---|---:|
-| Passed | 53 |
+| Passed | 91 |
 | Skipped | 1 |
 | Failed | 0 |
 | Duration | 10.90 seconds |
