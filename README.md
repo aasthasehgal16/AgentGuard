@@ -234,7 +234,7 @@ Covers RBAC and account ownership, policies, risk scoring and classifier
 failures, direct/indirect injection screening, API input validation, approval
 transitions, guarded-tool input limits, red-team validation, adaptive-risk
 scoring, alerts, and end-to-end attack regressions. Latest local run:
-**92 passed**.
+**91 passed**.
 **Run the attack benchmark:**
 ```powershell
 $env:PYTHONPATH = "."; python test/evaluation/run_benchmark.py
