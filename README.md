@@ -5,7 +5,7 @@ Every tool call an AI agent makes is intercepted, scored, and verified before it
 
 > **Project scope:** AgentGuard is a college/demo security prototype. Its banking tools use local mock SQLite data; it is not a production payment service or an independently validated security product. Do not connect it to real customer accounts or funds without completing the security, identity, infrastructure, and operational work described in the roadmap.
 
-The demo email records are account-scoped. After upgrading an existing local `banking.db`, rerun the database setup command below so the seeded email rows receive account ownership; legacy unowned emails are denied by default.
+The demo email records are account-scoped. After upgrading an existing local `banking.db`,rerun the database setup command below so the seeded email rows receive account ownership; legacy unowned emails are denied by default.
 
 ---
 
